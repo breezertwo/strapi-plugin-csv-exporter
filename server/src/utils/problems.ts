@@ -2,7 +2,14 @@ import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 
 import { MissingConfigError } from './config';
-import { expectedColumns, relationCells, type RelationConfig } from './data-format';
+import { parseTemplate } from '../../../shared/template';
+import {
+  expectedColumns,
+  relationCells,
+  templateConfig,
+  type ContentTypeConfig,
+  type RelationConfig,
+} from './data-format';
 import { getExporterConfig, type ExportDefinition } from './exports';
 import { isManagedContentType, relatedModel } from './permissions';
 import { toStringArray } from './query';
@@ -104,6 +111,49 @@ const hiddenColumns = (nodes: RelationNode[]): string[] =>
     )
     .flatMap(({ path, columns }) => columns.map((column) => `${path}:${column}`));
 
+const findTemplateProblems = (
+  strapi: Core.Strapi,
+  name: string,
+  contentType: any,
+  { templateColumns = {}, ...config }: ContentTypeConfig,
+  ignore: string[]
+): Problem[] => {
+  const taken = expectedColumns(config, ignore);
+
+  return Object.entries(templateColumns).flatMap(([column, source]): Problem[] => {
+    const columnName = `${name} > "${column}"`;
+    const { error } = parseTemplate(source);
+
+    if (error) {
+      return [{ level: 'error', message: `${columnName} has an invalid template: ${error}` }];
+    }
+
+    const { columns, relation } = templateConfig(source);
+    const ignored = columns.filter((field) => ignore.includes(field));
+
+    return [
+      ...(taken.includes(column)
+        ? [
+            {
+              level: 'error' as const,
+              message: `${columnName} has the same name as another column.`,
+            },
+          ]
+        : []),
+      ...(ignored.length > 0
+        ? [
+            {
+              level: 'warn' as const,
+              message: `${columnName} is not exported because it uses ignored field(s): ${ignored.join(', ')}.`,
+            },
+          ]
+        : []),
+      ...findColumnProblems(columnName, contentType, columns),
+      ...findRelationProblems(strapi, columnName, walkRelations(strapi, contentType, relation)),
+    ];
+  });
+};
+
 const findExpandProblems = (
   name: string,
   contentType: any,
@@ -171,12 +221,22 @@ export const findProblems = (
   problems.push(
     ...findColumnProblems(name, contentType, config.columns),
     ...findRelationProblems(strapi, name, nodes),
+    ...findTemplateProblems(strapi, name, contentType, config, ignore),
     ...findExpandProblems(name, contentType, query)
   );
 
   if (source !== 'code') {
-    const exportedByCode = hiddenColumns(walkRelations(strapi, contentType, code?.relation));
-    const hidden = hiddenColumns(nodes).filter((column) => !exportedByCode.includes(column));
+    const hiddenIn = (entry?: ContentTypeConfig) =>
+      [
+        entry?.relation,
+        ...Object.values(entry?.templateColumns ?? {}).map(
+          (template) => templateConfig(template).relation
+        ),
+      ].flatMap((relation) => hiddenColumns(walkRelations(strapi, contentType, relation)));
+    const exportedByCode = hiddenIn(code);
+    const hidden = [...new Set(hiddenIn(config))].filter(
+      (column) => !exportedByCode.includes(column)
+    );
 
     if (hidden.length > 0) {
       problems.push({

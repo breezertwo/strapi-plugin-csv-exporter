@@ -47,14 +47,37 @@ describe('resolveExports', () => {
       }
     ).get(uid);
 
-    expect(query.columns).toEqual(['title', 'slug']);
+    expect(query.columns).toEqual(['slug', 'title']);
     expect(query.relation).toMatchObject({
-      author: { column: ['name', 'email'], relation: { team: { column: ['name', 'city'] } } },
+      author: { column: ['email', 'name'], relation: { team: { column: ['city', 'name'] } } },
       tags: { column: ['name'] },
       category: { column: ['name'] },
     });
     expect(config.expand).toBe('tags');
     expect(Object.keys(config.relation)).toEqual(['author', 'category']);
+  });
+
+  it('fetches the fields of templates without exporting them', () => {
+    const { config, query } = resolveExports(
+      {},
+      {
+        version: 1,
+        exports: {
+          x: {
+            uid,
+            columns: ['title'],
+            relation: { author: { column: ['name'] } },
+            templateColumns: { Info: '{slug}: {author.email}, {author.team.city}' },
+          },
+        },
+      }
+    ).get('x');
+
+    expect(query).toMatchObject({
+      columns: ['title', 'slug'],
+      relation: { author: { column: ['name', 'email'], relation: { team: { column: ['city'] } } } },
+    });
+    expect(config.relation).toEqual({ author: { column: ['name'] } });
   });
 
   it('ignores the edit of an export that was removed from code', () => {

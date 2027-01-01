@@ -2,6 +2,7 @@ import { TZDate } from '@date-fns/tz';
 import type { UID } from '@strapi/strapi';
 import { parseISO, format, isValid } from 'date-fns';
 
+import { parseTemplate, templateFields, type Template } from '../../../shared/template';
 import { toStringArray } from './query';
 
 export interface RelationConfig {
@@ -26,6 +27,9 @@ export interface ContentTypeConfig {
     [key: string]: {
       column: (item: any, uid: UID.ContentType) => string;
     };
+  };
+  templateColumns?: {
+    [key: string]: string;
   };
 }
 
@@ -59,6 +63,29 @@ const processRelations = (relations: { [key: string]: RelationConfig }): Record<
   }
 
   return populate;
+};
+
+export const templateConfig = (source: string): ContentTypeConfig => {
+  const config: ContentTypeConfig = { columns: [], relation: {} };
+
+  for (const { path } of templateFields(source)) {
+    let columns = config.columns;
+    let relations = config.relation;
+
+    for (const key of path.slice(0, -1)) {
+      relations[key] ??= { column: [], relation: {} };
+      columns = relations[key].column;
+      relations = relations[key].relation;
+    }
+
+    const field = path[path.length - 1];
+
+    if (!columns.includes(field)) {
+      columns.push(field);
+    }
+  }
+
+  return config;
 };
 
 export const restructureObject = async (
@@ -139,6 +166,7 @@ export const expectedColumns = (config: ContentTypeConfig, ignore: string[] = []
     ...exportedFields(config, ignore),
     ...relations.flatMap(({ cells }) => cells),
     ...Object.keys(config.customColumns ?? {}),
+    ...Object.keys(config.templateColumns ?? {}),
   ];
 
   const ordered = order.flatMap((entry) => [
@@ -198,6 +226,41 @@ const expandRows = (rows: Record<string, any>[], key?: string): Record<string, a
     return (entries.length > 0 ? entries : [null]).map((entry) => ({ ...row, [key]: entry }));
   });
 
+// Strapi removes the fields of an entry that the user may not read, but keeps empty ones as null
+const WITHHELD = Symbol('withheld');
+
+const readPath = (value: any, [key, ...rest]: string[]): any => {
+  if (key === undefined || value === null || value === undefined) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => readPath(entry, [key, ...rest]));
+  }
+
+  return key in value ? readPath(value[key], rest) : WITHHELD;
+};
+
+const renderTemplate = ({ parts }: Template, item: any, options: FormatOptions): string =>
+  parts
+    .map((part) => {
+      if (typeof part === 'string') {
+        return part;
+      }
+
+      const values = [readPath(item, part.path)].flat(Infinity);
+      const cells = values.map((value) =>
+        value === WITHHELD ? '' : String(formatValue(value, options) ?? '')
+      );
+
+      if (cells.some((cell) => cell !== '')) {
+        return cells.join(', ');
+      }
+
+      return values.includes(WITHHELD) ? '' : (part.fallback ?? '');
+    })
+    .join('');
+
 export const restructureData = async (
   data: any,
   config: ContentTypeConfig,
@@ -206,6 +269,9 @@ export const restructureData = async (
 ): Promise<Record<string, string>[]> => {
   const relationNames = new Map(
     relationCells(config, options.ignore).map(({ path, name }) => [path, name])
+  );
+  const templates = Object.entries(config.templateColumns ?? {}).map(
+    ([name, source]) => [name, parseTemplate(source)] as const
   );
 
   return expandRows(data, config.expand).map((item) => {
@@ -242,6 +308,10 @@ export const restructureData = async (
       } catch (error) {
         options.onCustomColumnError?.(key, error);
       }
+    }
+
+    for (const [name, template] of templates) {
+      restructuredItem[name] = renderTemplate(template, item, options);
     }
 
     return restructuredItem;

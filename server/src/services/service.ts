@@ -6,6 +6,7 @@ import {
   restructureData,
   restructureObject,
   expectedColumns,
+  templateConfig,
   validateFilter,
   getDefaultLocale,
   getLocaleOptions,
@@ -39,18 +40,33 @@ import {
 const exportableColumns = async (
   strapi: Core.Strapi,
   ctx: Context,
-  { uid, config }: ExportDefinition,
-  { ignore, excludePrivateFields }: ExporterConfig,
+  { uid, config }: Pick<ExportDefinition, 'uid' | 'config'>,
+  { ignore, excludePrivateFields }: Pick<ExporterConfig, 'ignore' | 'excludePrivateFields'>,
   checker: PermissionChecker
 ): Promise<string[]> => {
   const unreadable = await unreadableRelationColumns(strapi, ctx, uid, checker, config, ignore);
   const excluded = excludedRelationColumns(strapi, uid, config, ignore, excludePrivateFields);
+  const hidden = new Set([...unreadable, ...excluded]);
+
+  for (const [name, source] of Object.entries(config.templateColumns ?? {})) {
+    const fields = templateConfig(source);
+    const options = { ignore, excludePrivateFields };
+    const exportable = await exportableColumns(
+      strapi,
+      ctx,
+      { uid, config: fields },
+      options,
+      checker
+    );
+
+    if (exportable.length < expectedColumns(fields).length) {
+      hidden.add(name);
+    }
+  }
 
   return permittedColumns(
     checker,
-    expectedColumns(config, ignore).filter(
-      (column) => !unreadable.has(column) && !excluded.has(column)
-    ),
+    expectedColumns(config, ignore).filter((column) => !hidden.has(column)),
     strapi.contentTypes[uid].attributes,
     excludePrivateFields
   );

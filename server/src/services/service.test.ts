@@ -474,6 +474,24 @@ describe('admin permissions', () => {
     expect(result.columns).toEqual(['title', 'createdAt']);
   });
 
+  it('omits template columns that use a field the role may not read', async () => {
+    const strapi = makeStrapi(fakePlugin({ allowFields: ['title'] }));
+    strapi.store = savedSettings({
+      exports: {
+        x: {
+          uid: permUid,
+          columns: ['title'],
+          templateColumns: { Shown: '<{title}>', Hidden: '{title} {secret ?? "no secret"}' },
+        },
+      },
+    }) as unknown as Core.Strapi['store'];
+
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: 'x' }));
+
+    expect(result.columns).toEqual(['title', 'Shown']);
+    expect(result.data).toEqual([{ title: 'Hi', Shown: '<Hi>' }]);
+  });
+
   it('does not send the values of hidden columns to the preview', async () => {
     const strapi = makeStrapi(fakePlugin({ allowFields: ['title'] }));
 
@@ -862,7 +880,7 @@ describe('several exports per content type', () => {
     const result = await service({ strapi }).getTableData(fakeCtx({ id: crimeUid }));
 
     expect(findMany.mock.calls[0][0]).toMatchObject({
-      fields: ['identifier', 'place'],
+      fields: ['place', 'identifier'],
       populate: { victims: { fields: ['name'] } },
     });
     expect(result.data).toEqual([

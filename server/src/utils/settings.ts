@@ -18,6 +18,7 @@ export const EDITABLE_FIELDS = [
   'dropdownLabel',
   'columns',
   'relation',
+  'templateColumns',
   'expand',
   'order',
   'status',
@@ -63,24 +64,28 @@ const dateFormat = () =>
     (value) => value === undefined || doesNotThrow(() => format(new Date(), value))
   );
 
-const relations: any = yup.lazy((value: unknown) =>
-  value === undefined
-    ? yup.mixed()
-    : yup.object(
-        Object.fromEntries(
-          Object.keys(value ?? {}).map((key) => [
-            key,
-            yup.object({ column: names().required(), relation: relations }).noUnknown(),
-          ])
+const recordOf = (entry: () => any): any =>
+  yup.lazy((value: unknown) =>
+    value === undefined
+      ? yup.mixed()
+      : yup.object(
+          Object.fromEntries(
+            Object.keys(value ?? {}).map((key) => [key, /\S/.test(key) ? entry() : blankName])
+          )
         )
-      )
-);
+  );
+
+const blankName = yup.mixed().test('blank-name', 'Names must not be blank', () => false);
+
+const relations = (): any =>
+  recordOf(() => yup.object({ column: names().required(), relation: relations() }).noUnknown());
 
 const editSchema = yup
   .object({
     dropdownLabel: text(),
     columns: names().min(1).required(),
-    relation: relations,
+    relation: relations(),
+    templateColumns: recordOf(() => text().max(2000).required()),
     expand: text(),
     order: names(),
     status: yup.string().oneOf(['draft', 'published']),

@@ -1,7 +1,12 @@
 import type { Core, UID } from '@strapi/strapi';
 
 import { getPluginConfig, isSettingsPageEnabled, type ResolvedCSVExporterConfig } from './config';
-import type { ContentTypeConfig, CSVExporterPlugin, RelationConfig } from './data-format';
+import {
+  templateConfig,
+  type ContentTypeConfig,
+  type CSVExporterPlugin,
+  type RelationConfig,
+} from './data-format';
 import {
   EDITABLE_FIELDS,
   EDITABLE_OPTIONS,
@@ -52,12 +57,28 @@ const mergeRelations = (a: Relations = {}, b: Relations = {}): Relations =>
     ])
   );
 
+const hasCustomColumns = (config?: ContentTypeConfig): boolean =>
+  Object.keys(config?.customColumns ?? {}).length > 0;
+
+const queryConfig = (config: ContentTypeConfig, code?: ContentTypeConfig): ContentTypeConfig =>
+  [
+    ...(hasCustomColumns(code) ? [code] : []),
+    ...Object.values(config.templateColumns ?? {}).map(templateConfig),
+  ].reduce(
+    (query, { columns, relation }) => ({
+      ...query,
+      columns: mergeFields(query.columns, columns),
+      relation: mergeRelations(query.relation, relation),
+    }),
+    config
+  );
+
 export const codeDefinition = (id: string, code: ContentTypeConfig): ExportDefinition => ({
   id,
   uid: (code.uid ?? id) as UID.ContentType,
   source: 'code',
   config: code,
-  query: code,
+  query: queryConfig(code),
 });
 
 const editedDefinition = (
@@ -65,27 +86,20 @@ const editedDefinition = (
   code: ContentTypeConfig,
   edit: SavedExport
 ): ExportDefinition => {
-  const { uid } = codeDefinition(id, code);
   const { filter, customColumns, expand } = code;
-  const config: ContentTypeConfig = { ...pick(edit, EDITABLE_FIELDS), filter };
-
-  if (Object.keys(customColumns ?? {}).length === 0) {
-    return { id, uid, source: 'edited', config, query: config, code };
-  }
-
-  // Custom columns rely on the data and row shape of their own entry
-  const pinned = { ...config, customColumns, expand };
+  const config: ContentTypeConfig = {
+    ...pick(edit, EDITABLE_FIELDS),
+    filter,
+    // Custom columns rely on the data and row shape of their own entry
+    ...(hasCustomColumns(code) && { customColumns, expand }),
+  };
 
   return {
     id,
-    uid,
+    uid: codeDefinition(id, code).uid,
     source: 'edited',
-    config: pinned,
-    query: {
-      ...pinned,
-      columns: mergeFields(code.columns, config.columns),
-      relation: mergeRelations(code.relation, config.relation),
-    },
+    config,
+    query: queryConfig(config, code),
     code,
   };
 };
@@ -93,7 +107,7 @@ const editedDefinition = (
 const adminDefinition = (id: string, { uid, ...saved }: SavedAdminExport): ExportDefinition => {
   const config = pick(saved, EDITABLE_FIELDS);
 
-  return { id, uid, source: 'admin', config, query: config };
+  return { id, uid, source: 'admin', config, query: queryConfig(config) };
 };
 
 export const resolveExports = (

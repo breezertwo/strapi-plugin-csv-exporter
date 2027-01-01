@@ -19,6 +19,7 @@ const makeService = (entry: Record<string, unknown> = {}) => {
     [uid]: contentType({
       title: { type: 'string' },
       slug: { type: 'string' },
+      ignored: { type: 'string' },
       author: relation('api::author.author'),
       audit: relation('api::audit.audit'),
     }),
@@ -31,7 +32,9 @@ const makeService = (entry: Record<string, unknown> = {}) => {
   let stored: any = null;
 
   const strapi = {
-    config: { get: () => ({ config: { [uid]: { columns: ['title'], ...entry } } }) },
+    config: {
+      get: () => ({ ignore: ['ignored'], config: { [uid]: { columns: ['title'], ...entry } } }),
+    },
     contentTypes,
     getModel: (model: string) => contentTypes[model],
     store: () => ({
@@ -44,6 +47,8 @@ const makeService = (entry: Record<string, unknown> = {}) => {
 
   return { service: settings({ strapi }), stored: () => stored };
 };
+
+const template = (source: string) => ({ columns: ['title'], templateColumns: { X: source } });
 
 const sources = async (service: ReturnType<typeof settings>) =>
   (await service.find()).exports.map(({ id, source }) => [id, source]);
@@ -91,6 +96,16 @@ describe('exports', () => {
       'a column of a hidden type',
       { columns: ['title'], relation: { audit: { column: ['token'] } } },
       /hidden in the Content Manager: audit:token/,
+    ],
+    ['a malformed template', template('{{title}}'), /"X" has an invalid template/],
+    ['a template with an unknown field', template('{author.nme}'), /unknown column\(s\): nme/],
+    ['a template with a relation', template('{author}'), /as columns: author/],
+    ['a template with an ignored field', template('{ignored}'), /ignored field\(s\): ignored/],
+    ['a template with a field of a hidden type', template('{audit.ip}'), /hidden.*: audit:ip/],
+    [
+      'a template named like another column',
+      { columns: ['title'], templateColumns: { title: '{slug}' } },
+      /same name as another column/,
     ],
   ])('rejects %s without saving', async (_label, edit, message) => {
     const { service, stored } = makeService();
