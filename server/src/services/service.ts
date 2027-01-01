@@ -279,7 +279,15 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
       ctx.set('Content-Disposition', 'attachment; filename=export.csv');
       ctx.set('Content-Type', CSV_CONTENT_TYPE);
 
-      return Readable.from(rows());
+      const csv = Readable.from(rows());
+
+      csv.once('error', () => {
+        if (ctx.res.headersSent) {
+          ctx.res.destroy();
+        }
+      });
+
+      return csv;
     } catch (error) {
       if (isApplicationError(error)) throw error;
 
