@@ -636,6 +636,21 @@ describe('streamed export', () => {
     expect(csv.replace(/^﻿/, '')).toBe('Title\r\n');
   });
 
+  it('closes the connection when fetching fails midway', async () => {
+    const { strapi } = spyStrapi(3);
+    const ctx = fakeCtx({ uid: streamUid });
+    ctx.res = { headersSent: true, destroy: vi.fn() } as unknown as Context['res'];
+    strapi.documents = (() => ({
+      findMany: async () => {
+        throw new Error('boom');
+      },
+    })) as unknown as Core.Strapi['documents'];
+
+    await expect(readCsv(await service({ strapi }).downloadCSV(ctx))).rejects.toThrow('boom');
+
+    expect(ctx.res.destroy).toHaveBeenCalledOnce();
+  });
+
   it('returns a stream rather than a buffered body', async () => {
     const { strapi } = spyStrapi(3);
 
