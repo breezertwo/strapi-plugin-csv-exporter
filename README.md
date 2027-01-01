@@ -19,6 +19,8 @@ A highly configurable Strapi plugin that allows you to export your content types
 - **Easy CSV Export**: Export your Strapi collections to CSV format
 - **Interactive Table Preview**: View your data before export in the Admin Panel
 - **Flexible Configuration**: Configure which content types, collumns & relations are available for export
+- **Settings Page**: Create and edit exports in the Admin Panel, without touching the code
+- **Template Columns**: Combine text and fields in one column, e.g. `{title} by {author.name}`
 - **Repeatable Components**: Export component fields and their relations, optionally with one row per entry
 - **Default Column Order**: Define the initial order of columns, relations & custom columns in the config
 - **Drag & Drop Column Reordering**: Reorder columns for both table display and CSV output in the Admin Panel
@@ -48,7 +50,7 @@ module.exports = {
 };
 ```
 
-3. **Create** `config/csv-exporter.ts` in your Strapi project:
+3. **Set up your exports** in the Admin Panel under **Settings → CSV Exporter** (see [Settings page](#settings-page)), in `config/csv-exporter.ts`, or in both:
 
 ```javascript
 // for strapi tsconfig
@@ -91,7 +93,7 @@ module.exports = (): CSVExporterPlugin => ({
       // See "One row per entry" below
       expand: undefined, // default, e.g. 'author'
 
-      // Default column order (optional). Accepts columns, relations and custom columns by the name they are exported under.
+      // Default column order (optional). Accepts columns, relations, template and custom columns by the name they are exported under.
       // A relation with multiple columns can be placed as a whole ("author") or per column ("author:name").
       // Columns that are not listed are added at the end.
       order: ['title', 'author', 'createdAt'],
@@ -105,6 +107,11 @@ module.exports = (): CSVExporterPlugin => ({
 
       // Status (draft or published, optional)
       status: 'published', // defaults to draft if not provided
+
+      // Columns built from text and fields (optional). See "Template columns" below
+      templateColumns: {
+        'Headline': '{title} by {author.name ?? "unknown"}',
+      },
 
       // Custom columns to add to the table
       customColumns: {
@@ -140,6 +147,8 @@ module.exports = (): CSVExporterPlugin => ({
   batchSize: 500, // default
   // Optional: Hard cap on exported rows. Unlimited when not set
   maxRows: undefined, // default
+  // Optional: Set to false to only use this file. Hides the settings page and ignores everything saved there
+  settingsPage: true, // default
 });
 ```
 
@@ -193,12 +202,42 @@ config: {
 },
 ```
 
+### Template columns
+
+A template column combines text and fields in one cell. Unlike custom columns they need no function, so they can also be created in the Admin Panel:
+
+```javascript
+templateColumns: {
+  'Headline': '{title} by {author.name ?? "unknown"}',
+},
+```
+
+- `{title}` is a field, `{author.name}` a field of a relation or component
+- `{author.name ?? "unknown"}` uses the text if the field is empty
+- `\{` writes a plain brace (`\\{` inside a JavaScript string)
+- Several related entries are joined with a comma, or written one per row with `expand`
+- The fields do not have to be exported themselves
+- The column is left out for users who may not read one of its fields
+
+### Settings page
+
+Under **Settings → CSV Exporter** exports can be created, duplicated, edited and deleted without a restart. The date and time formats can be changed there too.
+
+- Exports from `config/csv-exporter.ts` are listed as well. Editing one saves a copy that is used instead, later changes to its entry in the file have no effect until you **reset** it
+- `filter` and `customColumns` can only be set in the file and always come from there
+- If a field used by a saved export is removed from the content type, the export stops with a message until it is updated
+- The settings are stored in the database, so they are not carried over by deploying your code
+
+Set `settingsPage: false` to turn it off.
+
 ## 🔒 Permissions
 
 For a user to export a collection set up the following permissions:
 
 1. **CSV Exporter → Usage** permission, which grants access to the plugin itself
 2. **Content Manager read** permissions are applied like in the list and edit views
+
+To let a role use the settings page, enable **Settings → CSV Exporter → Manage exports**. Super admins have it by default.
 
 ## 🖥️ Usage
 

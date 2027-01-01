@@ -1,7 +1,7 @@
 import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 
-import { MissingConfigError } from './config';
+import { isSettingsPageEnabled } from './config';
 import { parseTemplate } from '../../../shared/template';
 import {
   expectedColumns,
@@ -287,23 +287,18 @@ export const assertNotOutdated = (
 };
 
 export const validatePluginConfig = async (strapi: Core.Strapi): Promise<void> => {
-  try {
-    const { exports, ignore } = await getExporterConfig(strapi);
+  const { exports, ignore } = await getExporterConfig(strapi);
 
-    if (exports.size === 0) {
-      strapi.log.warn(
-        `[csv-exporter] "config" is empty - no content type will be available for export.`
-      );
+  if (exports.size === 0) {
+    strapi.log.warn(
+      '[csv-exporter] No exports are configured. Add them in config/csv-exporter.ts' +
+        `${isSettingsPageEnabled(strapi) ? ' or in the admin under Settings > CSV Exporter' : ''}.`
+    );
+  }
+
+  for (const definition of exports.values()) {
+    for (const { level, message } of findProblems(strapi, definition, ignore)) {
+      strapi.log[level](`[csv-exporter] ${message}`);
     }
-
-    for (const definition of exports.values()) {
-      for (const { level, message } of findProblems(strapi, definition, ignore)) {
-        strapi.log[level](`[csv-exporter] ${message}`);
-      }
-    }
-  } catch (error) {
-    if (!(error instanceof MissingConfigError)) throw error;
-
-    strapi.log.error(`[csv-exporter] ${error.message}`);
   }
 };

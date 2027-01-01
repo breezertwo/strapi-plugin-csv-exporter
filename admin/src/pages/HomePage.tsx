@@ -55,7 +55,7 @@ const HomePage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSuccessMessage, setIsSuccessMessage] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [tableError, setTableError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [fileName, setFileName] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -81,6 +81,7 @@ const HomePage = () => {
         setIsLoading(false);
       } catch (error) {
         console.error('Error fetching dropdown value:', error);
+        setLoadError(getErrorMessage(error));
         setIsLoading(false);
       }
     };
@@ -175,7 +176,7 @@ const HomePage = () => {
     offsetOverride?: number
   ) => {
     setLoading(true);
-    setTableError('');
+    setLoadError('');
     if (value) {
       try {
         const offset = offsetOverride ?? (page - 1) * newPerPage;
@@ -201,7 +202,7 @@ const HomePage = () => {
 
         return table;
       } catch (error) {
-        setTableError(getErrorMessage(error));
+        setLoadError(getErrorMessage(error));
 
         if (resetSortedColumns) {
           setColumns([]);
@@ -308,12 +309,18 @@ const HomePage = () => {
           </Flex>
         )}
       </Flex>
-      {selectedValue && tableError && (
+      {!isLoading && !loadError && dropDownData.contentTypes.length === 0 && (
+        <Typography textColor="neutral600">
+          No exports are available to you. They are set up in the settings or in
+          config/csv-exporter.ts.
+        </Typography>
+      )}
+      {loadError && (
         <Status variant="danger">
-          <Typography>{tableError}</Typography>
+          <Typography>{loadError}</Typography>
         </Status>
       )}
-      {selectedValue && (!tableError || columns.length > 0) && (
+      {selectedValue && (!loadError || columns.length > 0) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           <Flex gap={3} alignItems="center">
             <Button

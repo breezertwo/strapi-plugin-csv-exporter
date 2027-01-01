@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Core } from '@strapi/strapi';
 
-import { MissingConfigError, getPluginConfig } from './config';
+import { getPluginConfig } from './config';
 
 const fakeStrapi = (userConfig: unknown) =>
   ({ config: { get: () => userConfig } }) as unknown as Core.Strapi;
@@ -10,15 +10,11 @@ describe('getPluginConfig', () => {
   const minimal = { config: { 'api::article.article': { columns: ['title'] } } };
 
   it.each([[undefined], [null], [{}], ['not an object'], [{ ignore: [] }]])(
-    'throws MissingConfigError for %p',
+    'has no exports for %p',
     (userConfig) => {
-      expect(() => getPluginConfig(fakeStrapi(userConfig))).toThrow(MissingConfigError);
+      expect(getPluginConfig(fakeStrapi(userConfig))).toMatchObject({ config: {}, ignore: [] });
     }
   );
-
-  it('names the config file in the error message', () => {
-    expect(() => getPluginConfig(fakeStrapi(undefined))).toThrow(/config\/csv-exporter\.ts/);
-  });
 
   it('defaults ignore to an empty array', () => {
     expect(getPluginConfig(fakeStrapi(minimal)).ignore).toEqual([]);

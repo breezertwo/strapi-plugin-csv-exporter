@@ -36,11 +36,6 @@ beforeEach(() => {
 });
 
 describe('validatePluginConfig', () => {
-  it('logs and returns instead of throwing when the config is missing', async () => {
-    await validatePluginConfig(fakeStrapi(undefined));
-    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('config/csv-exporter.ts'));
-  });
-
   it('stays silent for a valid config', async () => {
     await validatePluginConfig(
       fakeStrapi(
@@ -61,9 +56,13 @@ describe('validatePluginConfig', () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it('warns about an empty config', async () => {
-    await validatePluginConfig(fakeStrapi({ config: {} }));
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('empty'));
+  it.each([
+    ['no config', undefined, 'or in the admin under Settings'],
+    ['an empty config', { config: {} }, 'or in the admin under Settings'],
+    ['no config and no settings page', { settingsPage: false }, 'config/csv-exporter.ts.'],
+  ])('warns about %s', async (_label, userConfig, hint) => {
+    await validatePluginConfig(fakeStrapi(userConfig));
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining(hint));
   });
 
   it('reports an unknown content type', async () => {

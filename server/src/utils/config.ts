@@ -5,27 +5,22 @@ import type { CSVExporterPlugin } from './data-format';
 export const CONFIG_NAMESPACE = 'csv-exporter';
 
 export type ResolvedCSVExporterConfig = CSVExporterPlugin &
-  Required<Pick<CSVExporterPlugin, 'ignore' | 'excludePrivateFields' | 'escapeFormulas' | 'bom'>>;
+  Required<
+    Pick<CSVExporterPlugin, 'config' | 'ignore' | 'excludePrivateFields' | 'escapeFormulas' | 'bom'>
+  >;
 
-export class MissingConfigError extends Error {
-  constructor() {
-    super(
-      `Missing or invalid "config/${CONFIG_NAMESPACE}.ts": it must export an object with a "config" key. ` +
-        `See https://github.com/breezertwo/strapi-plugin-csv-exporter#-quick-start`
-    );
-    this.name = 'MissingConfigError';
-  }
-}
+const readUserConfig = (strapi: Core.Strapi): CSVExporterPlugin => {
+  const userConfig = strapi.config.get<unknown>(CONFIG_NAMESPACE);
+
+  return userConfig && typeof userConfig === 'object' ? userConfig : {};
+};
 
 export const getPluginConfig = (strapi: Core.Strapi): ResolvedCSVExporterConfig => {
-  const userConfig = strapi.config.get<CSVExporterPlugin | undefined>(CONFIG_NAMESPACE);
-
-  if (!userConfig || typeof userConfig !== 'object' || !userConfig.config) {
-    throw new MissingConfigError();
-  }
+  const userConfig = readUserConfig(strapi);
 
   return {
     ...userConfig,
+    config: userConfig.config ?? {},
     ignore: userConfig.ignore ?? [],
     excludePrivateFields: userConfig.excludePrivateFields ?? false,
     escapeFormulas: userConfig.escapeFormulas ?? true,
@@ -34,4 +29,4 @@ export const getPluginConfig = (strapi: Core.Strapi): ResolvedCSVExporterConfig 
 };
 
 export const isSettingsPageEnabled = (strapi: Core.Strapi): boolean =>
-  strapi.config.get<CSVExporterPlugin | undefined>(CONFIG_NAMESPACE)?.settingsPage !== false;
+  readUserConfig(strapi).settingsPage !== false;

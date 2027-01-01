@@ -41,7 +41,7 @@ export interface CSVExporterPlugin {
   batchSize?: number;
   maxRows?: number;
   settingsPage?: boolean;
-  config: { [uid in UID.ContentType]?: ContentTypeConfig } & { [id: string]: ContentTypeConfig };
+  config?: { [uid in UID.ContentType]?: ContentTypeConfig } & { [id: string]: ContentTypeConfig };
 }
 
 const processRelations = (relations: { [key: string]: RelationConfig }): Record<string, any> => {
