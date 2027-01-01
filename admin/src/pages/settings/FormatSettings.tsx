@@ -1,5 +1,28 @@
-import { Blocker, Form, useFetchClient, useNotification } from '@strapi/strapi/admin';
-import { Button, Field, Flex, Grid, TextInput, Toggle } from '@strapi/design-system';
+import { TZDate } from '@date-fns/tz';
+import {
+  BackButton,
+  Blocker,
+  Form,
+  Layouts,
+  Page,
+  useFetchClient,
+  useNotification,
+} from '@strapi/strapi/admin';
+import {
+  Box,
+  Button,
+  Checkbox,
+  Field,
+  Flex,
+  Grid,
+  MenuItem,
+  SimpleMenu,
+  TextButton,
+  TextInput,
+  Typography,
+} from '@strapi/design-system';
+import { ArrowsCounterClockwise, Check } from '@strapi/icons';
+import { format } from 'date-fns';
 
 import type { FormatOptions, SettingsDescription } from '../../../../shared/settings';
 import { Section } from '../../components/Section';
@@ -14,10 +37,41 @@ type TextOption = Exclude<keyof FormatOptions, 'bom'>;
 
 const TEXT_OPTIONS: { name: TextOption; label: string }[] = [
   { name: 'dateFormat', label: 'Date and time' },
-  { name: 'dateOnlyFormat', label: 'Date' },
-  { name: 'timeFormat', label: 'Time' },
   { name: 'timeZone', label: 'Time zone' },
+  { name: 'dateOnlyFormat', label: 'Date only' },
+  { name: 'timeFormat', label: 'Time only' },
 ];
+
+const PRESETS = [
+  { date: 'dd.MM.yyyy', time: 'HH:mm' },
+  { date: 'dd/MM/yyyy', time: 'HH:mm' },
+  { date: 'MM/dd/yyyy', time: 'h:mm a' },
+  { date: 'yyyy-MM-dd', time: 'HH:mm:ss' },
+];
+
+const SAMPLE_DATE = new Date(2026, 8, 24, 15, 30);
+
+const example = (name: TextOption, pattern: string, timeZone?: string) => {
+  let date = SAMPLE_DATE;
+  if (name === 'timeZone' || name === 'dateFormat') {
+    try {
+      date = timeZone
+        ? new TZDate('2026-09-24T15:30:00Z', timeZone)
+        : new Date('2026-09-24T15:30:00Z');
+      format(date, 'HH:mm');
+    } catch {
+      return name === 'timeZone' ? { error: 'Use a time zone like Europe/Berlin or +02:00.' } : {};
+    }
+    if (name === 'timeZone') {
+      return { hint: 'Applies to timestamps. Use a name like Europe/Berlin or a UTC offset.' };
+    }
+  }
+  try {
+    return { hint: `Example · ${format(date, pattern)}` };
+  } catch {
+    return { error: 'Check the format or choose a preset.' };
+  }
+};
 
 const FormatSettings = ({ settings: { options, defaults }, onChange }: FormatSettingsProps) => {
   const { put } = useFetchClient();
@@ -36,56 +90,138 @@ const FormatSettings = ({ settings: { options, defaults }, onChange }: FormatSet
         ...(bom !== (defaults.bom ?? true) && { bom }),
       });
       await onChange();
-      toggleNotification({ type: 'success', message: 'Formats saved' });
+      toggleNotification({ type: 'success', message: 'File settings saved' });
     } catch (error) {
       toggleNotification({ type: 'danger', message: getErrorMessage(error) });
     }
   };
 
   return (
-    <Form method="PUT" initialValues={initialValues} onSubmit={handleSubmit}>
-      {({ values, onChange: setValue, modified, isSubmitting }) => (
-        <Section
-          title="Formats"
-          description="Used by every export. Empty fields use the value shown."
-        >
-          <Blocker />
-          <Grid.Root gap={4}>
-            {TEXT_OPTIONS.map(({ name, label }) => (
-              <Grid.Item key={name} col={6} s={12} direction="column" alignItems="stretch">
-                <Field.Root name={name}>
-                  <Field.Label>{label}</Field.Label>
-                  <TextInput
-                    value={values[name]}
-                    placeholder={defaults[name] ?? 'Time zone of the browser'}
-                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                      setValue(name, event.target.value)
+    <Page.Main>
+      <Page.Title>File settings</Page.Title>
+      <Form method="PUT" initialValues={initialValues} onSubmit={handleSubmit}>
+        {({ values, onChange: setValue, modified, isSubmitting }) => {
+          const effective = (name: TextOption) =>
+            values[name].trim() ? values[name] : (defaults[name] ?? '');
+          const fields = TEXT_OPTIONS.map(({ name, label }) => ({
+            name,
+            label,
+            ...example(name, effective(name), effective('timeZone')),
+          }));
+
+          return (
+            <>
+              <Blocker />
+              <Layouts.Header
+                title="File settings"
+                subtitle="These settings apply to every CSV export."
+                navigationAction={
+                  <Box display={{ initial: 'none', medium: 'block' }}>
+                    <BackButton fallback="/settings/csv-exporter" />
+                  </Box>
+                }
+                primaryAction={
+                  <Button
+                    type="submit"
+                    size="S"
+                    startIcon={<Check />}
+                    disabled={!modified || fields.some(({ error }) => error)}
+                    loading={isSubmitting}
+                  >
+                    Save settings
+                  </Button>
+                }
+              />
+              <Layouts.Content>
+                <Flex direction="column" alignItems="stretch" gap={5}>
+                  <Section
+                    title="Date and time formats"
+                    description="Choose a preset or enter your own formats. Leave a field blank to use the default shown."
+                    action={
+                      <SimpleMenu
+                        label="Choose preset"
+                        size="S"
+                        variant="secondary"
+                        popoverPlacement="bottom-end"
+                      >
+                        {PRESETS.map(({ date, time }) => (
+                          <MenuItem
+                            key={date}
+                            onSelect={() => {
+                              setValue('dateFormat', `${date} ${time}`);
+                              setValue('dateOnlyFormat', date);
+                              setValue('timeFormat', time);
+                            }}
+                          >
+                            {format(SAMPLE_DATE, `${date} ${time}`)}
+                          </MenuItem>
+                        ))}
+                      </SimpleMenu>
                     }
-                  />
-                </Field.Root>
-              </Grid.Item>
-            ))}
-            <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
-              <Field.Root name="bom" hint="Lets Excel read special characters">
-                <Field.Label>UTF-8 byte order mark</Field.Label>
-                <Toggle
-                  onLabel="On"
-                  offLabel="Off"
-                  checked={values.bom}
-                  onChange={(event) => setValue('bom', event.target.checked)}
-                />
-                <Field.Hint />
-              </Field.Root>
-            </Grid.Item>
-          </Grid.Root>
-          <Flex justifyContent="flex-end">
-            <Button type="submit" size="S" disabled={!modified} loading={isSubmitting}>
-              Save formats
-            </Button>
-          </Flex>
-        </Section>
-      )}
-    </Form>
+                  >
+                    <Grid.Root gap={5}>
+                      {fields.map(({ name, label, hint, error }) => (
+                        <Grid.Item
+                          key={name}
+                          col={6}
+                          s={12}
+                          direction="column"
+                          alignItems="stretch"
+                        >
+                          <Field.Root name={name} hint={hint} error={error}>
+                            <Field.Label>{label}</Field.Label>
+                            <TextInput
+                              value={values[name]}
+                              placeholder={defaults[name] ?? 'Browser time zone'}
+                              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                                setValue(name, event.target.value)
+                              }
+                            />
+                            <Field.Hint />
+                            <Field.Error />
+                          </Field.Root>
+                        </Grid.Item>
+                      ))}
+                    </Grid.Root>
+                    <Typography variant="pi" textColor="neutral600">
+                      Use dd for day, MM for month, yyyy for year and HH:mm for hours and minutes.
+                    </Typography>
+                  </Section>
+                  <Section title="Spreadsheet compatibility">
+                    <Flex direction="column" alignItems="flex-start" gap={2}>
+                      <Checkbox
+                        checked={values.bom}
+                        onCheckedChange={(checked) => setValue('bom', checked === true)}
+                      >
+                        Include a UTF-8 byte order mark (BOM)
+                      </Checkbox>
+                      <Typography variant="pi" textColor="neutral600">
+                        This helps Excel display accents and other special characters correctly.
+                      </Typography>
+                    </Flex>
+                  </Section>
+                  <Flex>
+                    <TextButton
+                      startIcon={<ArrowsCounterClockwise />}
+                      disabled={
+                        !TEXT_OPTIONS.some(({ name }) => values[name]) &&
+                        values.bom === (defaults.bom ?? true)
+                      }
+                      onClick={() => {
+                        TEXT_OPTIONS.forEach(({ name }) => setValue(name, ''));
+                        setValue('bom', defaults.bom ?? true);
+                      }}
+                    >
+                      Restore defaults
+                    </TextButton>
+                  </Flex>
+                </Flex>
+              </Layouts.Content>
+            </>
+          );
+        }}
+      </Form>
+    </Page.Main>
   );
 };
 

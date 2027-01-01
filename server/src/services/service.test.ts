@@ -798,7 +798,7 @@ describe('several exports per content type', () => {
   const crimeUid = 'api::crime.crime';
   const victims = [{ name: 'Ann' }, { name: 'Bob' }];
 
-  const makeStrapi = (settings?: unknown) => {
+  const makeStrapi = (settings?: unknown, total = 1) => {
     const findMany = vi.fn(async (_params: any) => [
       { identifier: '001', place: 'Berlin', victims },
     ]);
@@ -827,7 +827,7 @@ describe('several exports per content type', () => {
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
       store: savedSettings(settings),
-      documents: () => ({ findMany, count: async () => 1 }),
+      documents: () => ({ findMany, count: async () => total }),
       plugin: fakePlugin(),
     } as unknown as Core.Strapi;
 
@@ -858,6 +858,19 @@ describe('several exports per content type', () => {
     );
 
     expect(csv).toBe('\uFEFFIdentifier\r\n001\r\n');
+  });
+
+  it('distinguishes source entries on the page from expanded rows and the total', async () => {
+    const { strapi } = makeStrapi(undefined, 3);
+    const exporter = service({ strapi });
+
+    const expanded = await exporter.getTableData(fakeCtx({ id: crimeUid, limit: '1' }));
+    expect(expanded).toMatchObject({ count: 3, expandedFrom: 1 });
+    expect(expanded.data).toHaveLength(2);
+
+    const plain = await exporter.getTableData(fakeCtx({ id: 'crimes-short', limit: '1' }));
+    expect(plain).not.toHaveProperty('expandedFrom');
+    expect(plain.count).toBe(3);
   });
 
   it.each(['getTableData', 'downloadCSV'] as const)(

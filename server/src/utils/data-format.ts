@@ -5,7 +5,12 @@ import { parseISO, format, isValid } from 'date-fns';
 import { cellName, relationCells, type RelationConfig } from '../../../shared/columns';
 import { parseTemplate, type Template } from '../../../shared/template';
 
-export { expectedColumns, relationCells, templateConfig } from '../../../shared/columns';
+export {
+  columnHeader,
+  expectedColumns,
+  relationCells,
+  templateConfig,
+} from '../../../shared/columns';
 export type { RelationConfig } from '../../../shared/columns';
 
 export interface ContentTypeConfig {

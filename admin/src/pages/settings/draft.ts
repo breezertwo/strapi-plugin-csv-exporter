@@ -1,6 +1,7 @@
 import {
   expectedColumns,
   followRenames,
+  relationCells,
   templateConfig,
   type ColumnConfig,
   type RelationConfig,
@@ -85,13 +86,48 @@ const toConfig = (
 export const draftColumns = (draft: Draft, context: DraftContext): string[] =>
   expectedColumns(toConfig(draft, context), context.ignore);
 
+/** A CSV header alone cannot identify its field, e.g. "author" can mean author.name. */
+export const fieldPaths = (draft: Draft, context: DraftContext): Map<string, string[]> => {
+  const paths = new Map(draft.fields.column.map((name) => [name, [name]]));
+  for (const { path, columns, cells } of relationCells(toConfig(draft, context), context.ignore)) {
+    cells.forEach((name, index) => paths.set(name, [...path.split(':'), columns[index]]));
+  }
+  return paths;
+};
+
+/** Apply a selection only to the current level of the field browser. */
+export const selectFields = (
+  fields: RelationConfig,
+  [parent, ...path]: string[],
+  names: string[],
+  selected: boolean
+): RelationConfig => {
+  if (!parent) {
+    const column = fields.column ?? [];
+    return {
+      ...fields,
+      column: selected
+        ? [...new Set([...column, ...names])]
+        : column.filter((name) => !names.includes(name)),
+    };
+  }
+  const relation = { ...fields.relation };
+  const nested = selectFields(relation[parent] ?? { column: [] }, path, names, selected);
+  if (nested.column?.length || nested.relation) {
+    relation[parent] = nested;
+  } else {
+    delete relation[parent];
+  }
+  return { ...fields, relation: Object.keys(relation).length ? relation : undefined };
+};
+
 export const orderForFields = (
   draft: Draft,
   fields: RelationConfig,
   context: DraftContext
 ): string[] =>
   followRenames(
-    draft.order,
+    draftColumns(draft, context),
     toConfig(draft, context),
     toConfig({ ...draft, fields }, context),
     context.ignore
@@ -111,21 +147,18 @@ export const expandableRelations = (
     .map(({ name }) => name);
 };
 
-/** The fields of a content type and of its relations, as written in a template */
-export const templatePaths = (
-  uid: string,
-  { models }: ModelDescriptions,
-  ignore: string[]
-): string[] => {
-  const model = models[uid];
-
-  return [
-    ...(model?.fields ?? []).filter((name) => !ignore.includes(name)),
-    ...(model?.relations ?? []).flatMap(({ name, target }) =>
-      (models[target]?.fields ?? []).map((field) => `${name}.${field}`)
-    ),
-  ];
-};
+export const validateTemplate = ({ name, template }: TemplateColumn, taken: string[]) => ({
+  name: !name.trim()
+    ? 'Enter a column name'
+    : taken.includes(name.trim())
+      ? 'Another column already has this name'
+      : undefined,
+  template: !template.trim()
+    ? 'Enter text or insert a field'
+    : template.length > 2000
+      ? 'Use at most 2,000 characters'
+      : parseTemplate(template).error,
+});
 
 export const validateDraft = (
   draft: Draft,
@@ -144,23 +177,15 @@ export const validateDraft = (
   }
 
   if (draft.fields.column.length === 0) {
-    errors.fields = 'Select at least one field of the content type itself';
+    errors.fields = 'Choose at least one field from the content type itself.';
   }
 
-  const templates = draft.templates.map(({ name, template }, index) => {
-    const others = draft.templates.filter((_, other) => other !== index);
-    const isTaken =
-      taken.includes(name.trim()) || others.some((other) => other.name.trim() === name.trim());
-
-    return {
-      name: !name.trim()
-        ? 'Enter a name'
-        : isTaken
-          ? 'Another column already has this name'
-          : undefined,
-      template: template.trim() ? parseTemplate(template).error : 'Enter a text or a field',
-    };
-  });
+  const templates = draft.templates.map((column, index) =>
+    validateTemplate(column, [
+      ...taken,
+      ...draft.templates.filter((_, other) => other !== index).map(({ name }) => name.trim()),
+    ])
+  );
 
   if (templates.some(({ name, template }) => name || template)) {
     errors.templates = templates;

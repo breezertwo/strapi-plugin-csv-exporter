@@ -1,177 +1,204 @@
-import React, { useState } from 'react';
-import { Box, Flex, Typography, Button, IconButton } from '@strapi/design-system';
-import { Drag, Cross } from '@strapi/icons';
+import { useState } from 'react';
+import { Box, Flex, IconButton, Tooltip, Typography, VisuallyHidden } from '@strapi/design-system';
+import { ChevronDown, ChevronUp, Cross, Drag, Lock, Pencil } from '@strapi/icons';
+import { styled } from 'styled-components';
+
+import { columnHeader } from '../../../shared/columns';
+
+interface ColumnInfo {
+  source?: string;
+  locked?: boolean;
+  onEdit?: () => void;
+  error?: string;
+}
 
 interface ColumnSorterProps {
   columns: string[];
+  maxHeight?: string;
   onColumnsReorder: (newOrder: string[]) => void;
-  onColumnDelete?: (columnToDelete: string) => void;
-  onResetColumns?: () => void;
-  originalColumnsCount?: number;
+  onColumnDelete: (column: string) => void;
+  describe?: (column: string) => ColumnInfo;
 }
 
-const ColumnSorter: React.FC<ColumnSorterProps> = ({
+const Row = styled.li`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${({ theme }) => theme.spaces[2]};
+  padding: ${({ theme }) => theme.spaces[2]};
+  border: 1px solid ${({ theme }) => theme.colors.neutral200};
+  border-radius: ${({ theme }) => theme.borderRadius};
+  cursor: grab;
+
+  &:hover {
+    border-color: ${({ theme }) => theme.colors.primary500};
+  }
+
+  &[data-dragging='true'] {
+    opacity: 0.5;
+  }
+
+  &[data-target='true'] {
+    border-color: ${({ theme }) => theme.colors.primary600};
+    background: ${({ theme }) => theme.colors.primary100};
+  }
+`;
+
+const ColumnDetails = styled.div`
+  flex: 1 1 17rem;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 2.8rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: ${({ theme }) => theme.spaces[2]};
+  overflow-wrap: anywhere;
+`;
+
+const Position = styled(Typography)`
+  display: grid;
+  place-items: center;
+  height: 2.4rem;
+  border-radius: ${({ theme }) => theme.borderRadius};
+  background: ${({ theme }) => theme.colors.neutral100};
+  font-variant-numeric: tabular-nums;
+`;
+
+const Detail = styled(Typography)`
+  grid-column: 3;
+  margin-top: ${({ theme }) => theme.spaces[1]};
+`;
+
+const ColumnSorter = ({
   columns,
+  maxHeight,
   onColumnsReorder,
   onColumnDelete,
-  onResetColumns,
-  originalColumnsCount = 0,
-}) => {
-  const [draggedItem, setDraggedItem] = useState<number | null>(null);
-  const [draggedOver, setDraggedOver] = useState<number | null>(null);
+  describe,
+}: ColumnSorterProps) => {
+  const [dragged, setDragged] = useState<number>();
+  const [target, setTarget] = useState<number>();
+  const [announcement, setAnnouncement] = useState('');
 
-  const handleDragStart = (event: React.DragEvent<HTMLDivElement>, index: number) => {
-    setDraggedItem(index);
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/html', event.currentTarget.outerHTML);
-    event.currentTarget.style.opacity = '0.5';
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= columns.length) return;
+    const updated = [...columns];
+    const [column] = updated.splice(from, 1);
+    updated.splice(to, 0, column);
+    onColumnsReorder(updated);
+    setAnnouncement(`${columnHeader(column)} moved to position ${to + 1} of ${columns.length}.`);
   };
 
-  const handleDragEnd = (event: React.DragEvent<HTMLDivElement>) => {
-    setDraggedItem(null);
-    setDraggedOver(null);
-    event.currentTarget.style.opacity = '1';
-  };
-
-  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-  };
-
-  const handleDragEnter = (event: React.DragEvent<HTMLDivElement>, index: number) => {
-    event.preventDefault();
-    setDraggedOver(index);
-  };
-
-  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
-    // Only clear draggedOver if we're leaving the entire item, not just a child element
-    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
-      setDraggedOver(null);
-    }
-  };
-
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>, dropIndex: number) => {
-    event.preventDefault();
-
-    if (draggedItem === null || draggedItem === dropIndex) {
-      setDraggedItem(null);
-      setDraggedOver(null);
-      return;
-    }
-
-    const newColumns = [...columns];
-    const draggedColumn = newColumns[draggedItem];
-
-    // Remove the dragged item
-    newColumns.splice(draggedItem, 1);
-
-    // Insert it at the new position
-    newColumns.splice(dropIndex, 0, draggedColumn);
-
-    onColumnsReorder(newColumns);
-    setDraggedItem(null);
-    setDraggedOver(null);
-  };
-
-  const formatColumnName = (column: string) => {
-    return column.replace(/_/g, ' ').toUpperCase();
-  };
-
-  const handleDelete = (columnToDelete: string, event: React.MouseEvent) => {
-    event.stopPropagation(); // Prevent triggering drag events
-    onColumnDelete?.(columnToDelete);
+  const endDrag = () => {
+    setDragged(undefined);
+    setTarget(undefined);
   };
 
   return (
-    <Box>
-      <Flex direction="column" gap={1} marginBottom={4} alignItems={'start'}>
-        <Flex justifyContent="space-between" alignItems="center" style={{ width: '100%' }}>
-          <Typography variant="delta">Column Order</Typography>
-          {columns.length < originalColumnsCount && (
-            <Button onClick={onResetColumns} variant="tertiary" size="S">
-              Reset All Columns
-            </Button>
-          )}
-        </Flex>
-        <Typography variant="omega" textColor="neutral600">
-          Drag and drop to reorder columns for the table and CSV export
-        </Typography>
-      </Flex>
-      <Flex direction="row" gap={3} wrap="wrap">
-        {columns.map((column, index) => (
-          <Flex
-            cursor="move"
-            key={column}
-            draggable
-            onDragStart={(e) => handleDragStart(e, index)}
-            onDragEnd={handleDragEnd}
-            onDragOver={handleDragOver}
-            onDragEnter={(e) => handleDragEnter(e, index)}
-            onDragLeave={handleDragLeave}
-            onDrop={(e) => handleDrop(e, index)}
-            gap={1}
-            background="neutral0"
-            hasRadius
-            shadow="filterShadow"
-            alignItems="center"
-            justifyContent="space-between"
-            style={{
-              minHeight: '48px',
-              paddingTop: '2px',
-              paddingBottom: '2px',
-              paddingLeft: '4px',
-              paddingRight: '12px',
-              border:
-                draggedOver === index && draggedItem !== index
-                  ? '2px dashed #328048'
-                  : draggedItem === index
-                    ? '2px solid #4945ff'
-                    : '1px solid #dcdce4',
-              backgroundColor:
-                draggedItem === index
-                  ? '#f0f0ff'
-                  : draggedOver === index && draggedItem !== index
-                    ? '#f6ffed'
-                    : '#ecebeb',
-              transform: draggedItem === index ? 'scale(1.02)' : 'none',
-              boxShadow:
-                draggedItem === index
-                  ? '0 8px 16px rgba(0, 0, 0, 0.15)'
-                  : '0 4px 8px rgba(50, 128, 72, 0.15)',
-            }}
-          >
-            <Flex
-              cursor="move"
-              color={draggedItem === index ? '#4945ff' : '#8e8ea9'}
-              background={draggedItem === index ? '#f0f0ff' : '#ecebeb'}
-              alignItems="center"
-              padding={1}
-              borderRadius={1}
-              transition="all 0.2s ease"
+    <>
+      <VisuallyHidden aria-live="polite">{announcement}</VisuallyHidden>
+      <Flex
+        tag="ol"
+        aria-label="CSV column order"
+        direction="column"
+        alignItems="stretch"
+        gap={2}
+        maxHeight={maxHeight}
+        overflow={maxHeight ? 'auto' : undefined}
+        padding={1}
+      >
+        {columns.map((column, index) => {
+          const label = columnHeader(column);
+          const info = describe?.(column);
+          return (
+            <Row
+              key={column}
+              draggable
+              data-dragging={dragged === index}
+              data-target={dragged !== undefined && dragged !== index && target === index}
+              onDragStart={(event) => {
+                setDragged(index);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', column);
+              }}
+              onDragEnd={endDrag}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setTarget(index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragged !== undefined) move(dragged, index);
+                endDrag();
+              }}
             >
-              <Drag />
-            </Flex>
-            <Typography variant="pi" textColor="#252525">
-              {formatColumnName(column)}
-            </Typography>
-            {onColumnDelete && (
-              <IconButton
-                onClick={(e) => handleDelete(column, e)}
-                label={`Delete ${formatColumnName(column)} column`}
-                variant="ghost"
-                size="S"
-                style={{
-                  color: '#ee5a52',
-                  marginLeft: '8px',
-                  padding: '4px',
-                }}
-              >
-                <Cross />
-              </IconButton>
-            )}
-          </Flex>
-        ))}
+              <ColumnDetails>
+                <Drag fill="neutral500" aria-hidden />
+                <Position variant="pi" fontWeight="semiBold" textColor="neutral600" aria-hidden>
+                  {index + 1}
+                </Position>
+                <Typography fontWeight="semiBold">{label}</Typography>
+                {info?.source && (
+                  <Detail variant="pi" textColor="neutral600" ellipsis title={info.source}>
+                    {info.source}
+                  </Detail>
+                )}
+                {info?.error && (
+                  <Detail variant="pi" textColor="danger600">
+                    {info.error}
+                  </Detail>
+                )}
+              </ColumnDetails>
+              <Flex gap={1} marginLeft="auto">
+                {info?.onEdit && (
+                  <IconButton
+                    label={`Edit template ${label}`}
+                    variant="ghost"
+                    size="XS"
+                    onClick={info.onEdit}
+                  >
+                    <Pencil />
+                  </IconButton>
+                )}
+                <IconButton
+                  label={`Move ${label} up`}
+                  variant="ghost"
+                  size="XS"
+                  disabled={index === 0}
+                  onClick={() => move(index, index - 1)}
+                >
+                  <ChevronUp />
+                </IconButton>
+                <IconButton
+                  label={`Move ${label} down`}
+                  variant="ghost"
+                  size="XS"
+                  disabled={index === columns.length - 1}
+                  onClick={() => move(index, index + 1)}
+                >
+                  <ChevronDown />
+                </IconButton>
+                {info?.locked ? (
+                  <Tooltip label="This column is defined in the config file.">
+                    <Box padding={1}>
+                      <Lock fill="neutral500" aria-label="Defined in the config file" />
+                    </Box>
+                  </Tooltip>
+                ) : (
+                  <IconButton
+                    label={`Remove ${label}`}
+                    variant="ghost"
+                    size="XS"
+                    onClick={() => onColumnDelete(column)}
+                  >
+                    <Cross />
+                  </IconButton>
+                )}
+              </Flex>
+            </Row>
+          );
+        })}
       </Flex>
-    </Box>
+    </>
   );
 };
 

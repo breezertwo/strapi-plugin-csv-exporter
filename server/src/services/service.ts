@@ -5,6 +5,7 @@ import type { Context } from 'koa';
 import {
   restructureData,
   restructureObject,
+  columnHeader,
   expectedColumns,
   templateConfig,
   validateFilter,
@@ -196,6 +197,8 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
           Object.fromEntries(Object.entries(row).filter(([column]) => columns.includes(column)))
         ),
         count,
+        // Pagination counts source entries, even when each entry produces several CSV rows.
+        ...(config.expand && { expandedFrom: response.length }),
       };
     } catch (error) {
       if (isApplicationError(error)) throw error;
@@ -248,12 +251,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         sortOrder
       );
 
-      const header = columns.map((column) =>
-        column
-          .split('_')
-          .map((word: string) => word.charAt(0).toUpperCase() + word.slice(1))
-          .join(' ')
-      );
+      const header = columns.map(columnHeader);
 
       const rows = async function* () {
         if (bom) {
@@ -284,10 +282,12 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
               return;
             }
 
-            yield toCSVRow(
-              columns.map((column) => row[column]),
-              csvOptions
-            ) + CSV_LINE_BREAK;
+            yield (
+              toCSVRow(
+                columns.map((column) => row[column]),
+                csvOptions
+              ) + CSV_LINE_BREAK
+            );
           }
         }
       };

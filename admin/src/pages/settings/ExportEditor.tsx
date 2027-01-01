@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BackButton,
   Blocker,
+  ConfirmDialog,
   Form,
   Layouts,
   Page,
@@ -11,37 +12,24 @@ import {
   type FormHelpers,
 } from '@strapi/strapi/admin';
 import {
+  Box,
   Button,
+  Dialog,
   Field,
   Flex,
-  Grid,
   SingleSelect,
   SingleSelectOption,
   TextInput,
   Typography,
 } from '@strapi/design-system';
+import { Check } from '@strapi/icons';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { ColumnSorter } from '../../components/ColumnSorter';
 import { Problems } from '../../components/Problems';
-import { Section } from '../../components/Section';
 import { useErrorMessage } from '../../utils/useErrorMessage';
-import {
-  draftColumns,
-  emptyDraft,
-  expandableRelations,
-  orderForFields,
-  templatePaths,
-  toDraft,
-  toPayload,
-  validateDraft,
-  type Draft,
-} from './draft';
-import type { SettingsProps } from './ExportList';
-import { FieldPicker } from './FieldPicker';
-import { TemplateColumns } from './TemplateColumns';
-
-const ONE_ROW_PER_ENTRY = 'entry';
+import { ColumnEditor } from './ColumnEditor';
+import { emptyDraft, toDraft, toPayload, validateDraft, type Draft } from './draft';
+import type { SettingsProps } from './SettingsPage';
 
 const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) => {
   const navigate = useNavigate();
@@ -50,11 +38,12 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
   const { post, put } = useFetchClient();
   const { toggleNotification } = useNotification();
   const getErrorMessage = useErrorMessage();
+  const [pendingType, setPendingType] = useState('');
 
   const find = (wanted: string | null | undefined) =>
     settings.exports.find((entry) => entry.id === wanted);
   const entry = find(id);
-  const original = find(searchParams.get('from'));
+  const original = !id ? find(searchParams.get('from')) : undefined;
 
   const initialValues = useMemo(
     () =>
@@ -71,9 +60,7 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
   }
 
   const requiresLabel = !entry || entry.source === 'admin';
-  const customColumns = entry?.customColumns ?? [];
-  const context = { ignore: settings.ignore, customColumns };
-  const fromCode = entry && (entry.filter || customColumns.length > 0) ? entry : undefined;
+  const context = { ignore: settings.ignore, customColumns: entry?.customColumns ?? [] };
   const leftOut = [
     original?.filter && 'filter',
     original?.customColumns.length && 'custom columns',
@@ -96,7 +83,7 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
 
       await onSaved();
       toggleNotification({ type: 'success', message: 'Export saved' });
-      navigate('/settings/csv-exporter');
+      navigate('/settings/csv-exporter', { replace: true });
     } catch (error) {
       toggleNotification({
         type: 'danger',
@@ -106,9 +93,11 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
     }
   };
 
+  const title = entry?.label ?? (original ? 'Duplicate export' : 'New export');
+
   return (
     <Page.Main>
-      <Page.Title>CSV Exporter</Page.Title>
+      <Page.Title>{title}</Page.Title>
       <Form<Draft>
         method={entry ? 'PUT' : 'POST'}
         initialValues={initialValues}
@@ -118,52 +107,54 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
           const wasRejected = Object.keys(formErrors).length > 0;
           const errors = wasRejected ? validateDraft(draft, context, requiresLabel) : {};
           const type = models.contentTypes.find(({ uid }) => uid === draft.uid);
-          const columns = draftColumns(draft, context);
-          const expandable = expandableRelations(draft, models);
+          const changeType = (uid: string) => {
+            const next = models.contentTypes.find((model) => model.uid === uid);
+            if (!draft.label || draft.label === type?.label) onChange('label', next?.label ?? '');
+            onChange('uid', uid);
+            onChange('fields', { column: [] });
+            onChange('templates', []);
+            onChange('order', []);
+            onChange('expand', '');
+            onChange('status', '');
+            setPendingType('');
+          };
 
           return (
             <>
               <Blocker />
               <Layouts.Header
-                title={entry ? entry.label : 'New export'}
-                subtitle={entry ? type?.label : undefined}
-                navigationAction={<BackButton fallback="/settings/csv-exporter" />}
+                title={title}
+                navigationAction={
+                  <Box display={{ initial: 'none', medium: 'block' }}>
+                    <BackButton fallback="/settings/csv-exporter" />
+                  </Box>
+                }
                 primaryAction={
                   <Button
                     type="submit"
+                    size="S"
+                    startIcon={<Check />}
                     loading={isSubmitting}
                     disabled={!modified && Boolean(entry)}
                   >
-                    Save
+                    {entry ? 'Save changes' : 'Create export'}
                   </Button>
                 }
               />
               <Layouts.Content>
-                <Flex direction="column" alignItems="stretch" gap={6}>
-                  <Problems messages={entry?.problems ?? []} />
-                  <Section
-                    title="General"
-                    description={
-                      leftOut.length > 0
-                        ? `The ${leftOut.join(' and ')} of "${original?.label}" can only be set in config/csv-exporter.ts and will not be copied.`
-                        : undefined
-                    }
+                <Flex direction="column" alignItems="stretch" gap={5}>
+                  <Flex
+                    direction="column"
+                    alignItems="stretch"
+                    gap={4}
+                    background="neutral0"
+                    padding={{ initial: 4, large: 6 }}
+                    shadow="filterShadow"
+                    hasRadius
                   >
-                    <Grid.Root gap={4}>
-                      <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
-                        <Field.Root error={errors.label} required={requiresLabel}>
-                          <Field.Label>Name</Field.Label>
-                          <TextInput
-                            value={draft.label}
-                            placeholder={requiresLabel ? undefined : entry?.label}
-                            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                              onChange('label', event.target.value)
-                            }
-                          />
-                          <Field.Error />
-                        </Field.Root>
-                      </Grid.Item>
-                      <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                    <Problems messages={entry?.problems ?? []} />
+                    <Flex alignItems="flex-start" gap={4} wrap="wrap">
+                      <Box flex="1 1 21rem" minWidth={0}>
                         <Field.Root error={errors.uid} required>
                           <Field.Label>Content type</Field.Label>
                           <SingleSelect
@@ -171,12 +162,16 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
                             disabled={Boolean(entry)}
                             placeholder="Select a content type"
                             onChange={(uid) => {
-                              onChange('uid', uid);
-                              onChange('fields', { column: [] });
-                              onChange('templates', []);
-                              onChange('order', []);
-                              onChange('expand', '');
-                              onChange('status', '');
+                              if (uid === draft.uid) return;
+                              if (
+                                draft.fields.column.length ||
+                                draft.fields.relation ||
+                                draft.templates.length
+                              ) {
+                                setPendingType(String(uid));
+                              } else {
+                                changeType(String(uid));
+                              }
                             }}
                           >
                             {models.contentTypes.map(({ uid, label }) => (
@@ -187,11 +182,24 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
                           </SingleSelect>
                           <Field.Error />
                         </Field.Root>
-                      </Grid.Item>
+                      </Box>
+                      <Box flex="1 1 21rem" minWidth={0}>
+                        <Field.Root error={errors.label} required={requiresLabel}>
+                          <Field.Label>Export name</Field.Label>
+                          <TextInput
+                            value={draft.label}
+                            placeholder={entry?.label ?? 'Name shown in CSV Exporter'}
+                            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                              onChange('label', event.target.value)
+                            }
+                          />
+                          <Field.Error />
+                        </Field.Root>
+                      </Box>
                       {type?.draftAndPublish && (
-                        <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                        <Box flex="1 1 18rem" minWidth={0}>
                           <Field.Root>
-                            <Field.Label>Version</Field.Label>
+                            <Field.Label>Content version</Field.Label>
                             <SingleSelect
                               value={draft.status || 'draft'}
                               onChange={(status) => onChange('status', status)}
@@ -200,103 +208,68 @@ const ExportEditor = ({ settings, models, onChange: onSaved }: SettingsProps) =>
                               <SingleSelectOption value="published">Published</SingleSelectOption>
                             </SingleSelect>
                           </Field.Root>
-                        </Grid.Item>
+                        </Box>
                       )}
-                    </Grid.Root>
-                  </Section>
-
+                    </Flex>
+                    {!draft.uid && (
+                      <Typography textColor="neutral600">
+                        {models.contentTypes.length
+                          ? 'Choose a content type to see its fields and start building your CSV.'
+                          : 'Create a collection type in Strapi before setting up an export.'}
+                      </Typography>
+                    )}
+                    {leftOut.length > 0 && (
+                      <Typography textColor="warning700">
+                        This copy leaves out the {leftOut.join(' and ')} from the config file.
+                      </Typography>
+                    )}
+                    {entry && entry.source !== 'admin' && (
+                      <Typography textColor="neutral600">
+                        Saving overrides the config file for this export. You can reset it from the
+                        exports list.
+                      </Typography>
+                    )}
+                    {entry?.filter && (
+                      <Box tag="details">
+                        <Typography tag="summary" cursor="pointer" textColor="primary600">
+                          View filter from config file
+                        </Typography>
+                        <Box
+                          tag="pre"
+                          padding={3}
+                          background="neutral100"
+                          marginTop={2}
+                          overflow="auto"
+                        >
+                          {JSON.stringify(entry.filter, null, 2)}
+                        </Box>
+                      </Box>
+                    )}
+                  </Flex>
                   {draft.uid && (
-                    <>
-                      <Section title="Fields">
-                        <Problems messages={errors.fields ? [errors.fields] : []} />
-                        <FieldPicker
-                          uid={draft.uid}
-                          models={models.models}
-                          ignore={settings.ignore}
-                          value={draft.fields}
-                          onChange={(fields) => {
-                            onChange('order', orderForFields(draft, fields, context));
-                            onChange('fields', fields);
-                          }}
-                        />
-                      </Section>
-
-                      <Section
-                        title="Template columns"
-                        description={
-                          'Combine text and fields in one column. Add ?? "text" to a field to show that text when it is empty.'
-                        }
-                      >
-                        <TemplateColumns
-                          value={draft.templates}
-                          paths={templatePaths(draft.uid, models, settings.ignore)}
-                          errors={errors.templates}
-                          onChange={(templates) => onChange('templates', templates)}
-                          onRename={(from, to) =>
-                            onChange(
-                              'order',
-                              draft.order.map((name) => (name === from ? to : name))
-                            )
-                          }
-                        />
-                      </Section>
-
-                      {fromCode && (
-                        <Section
-                          title="Set in the config file"
-                          description="Change these in config/csv-exporter.ts"
-                        >
-                          {fromCode.customColumns.length > 0 && (
-                            <Typography>
-                              Custom columns: {fromCode.customColumns.join(', ')}
-                            </Typography>
-                          )}
-                          {fromCode.filter && (
-                            <Typography>Filter: {JSON.stringify(fromCode.filter)}</Typography>
-                          )}
-                        </Section>
-                      )}
-
-                      <Section title="Rows and columns">
-                        <Field.Root
-                          hint={
-                            customColumns.length > 0
-                              ? 'Cannot be changed because the custom columns depend on it'
-                              : undefined
-                          }
-                        >
-                          <Field.Label>One row per</Field.Label>
-                          <SingleSelect
-                            value={
-                              expandable.includes(draft.expand) ? draft.expand : ONE_ROW_PER_ENTRY
-                            }
-                            disabled={customColumns.length > 0 || expandable.length === 0}
-                            onChange={(value) =>
-                              onChange('expand', value === ONE_ROW_PER_ENTRY ? '' : value)
-                            }
-                          >
-                            <SingleSelectOption value={ONE_ROW_PER_ENTRY}>
-                              {type?.label ?? 'Entry'}
-                            </SingleSelectOption>
-                            {expandable.map((name) => (
-                              <SingleSelectOption key={name} value={name}>
-                                {`Item in ${name}`}
-                              </SingleSelectOption>
-                            ))}
-                          </SingleSelect>
-                          <Field.Hint />
-                        </Field.Root>
-                        {columns.length > 0 && (
-                          <ColumnSorter
-                            columns={columns}
-                            onColumnsReorder={(order) => onChange('order', order)}
-                          />
-                        )}
-                      </Section>
-                    </>
+                    <ColumnEditor
+                      key={draft.uid}
+                      draft={draft}
+                      context={context}
+                      models={models}
+                      errors={errors}
+                      onChange={onChange}
+                    />
                   )}
                 </Flex>
               </Layouts.Content>
+              <Dialog.Root
+                open={Boolean(pendingType)}
+                onOpenChange={(open) => !open && setPendingType('')}
+              >
+                <ConfirmDialog
+                  title="Change content type?"
+                  onConfirm={() => changeType(pendingType)}
+                >
+                  Changing the content type clears the selected fields, template columns and row
+                  layout.
+                </ConfirmDialog>
+              </Dialog.Root>
             </>
           );
         }}

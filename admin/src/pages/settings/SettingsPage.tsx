@@ -6,6 +6,13 @@ import type { ModelDescriptions, SettingsDescription } from '../../../../shared/
 import { SETTINGS_PERMISSIONS } from '../../permissions';
 import { ExportEditor } from './ExportEditor';
 import { ExportList } from './ExportList';
+import { FormatSettings } from './FormatSettings';
+
+export interface SettingsProps {
+  settings: SettingsDescription;
+  models: ModelDescriptions;
+  onChange: () => Promise<void>;
+}
 
 const SettingsRoutes = () => {
   const { get } = useFetchClient();
@@ -45,6 +52,7 @@ const SettingsRoutes = () => {
   return (
     <Routes>
       <Route index element={<ExportList {...props} />} />
+      <Route path="formats" element={<FormatSettings settings={settings} onChange={load} />} />
       <Route path="new" element={<ExportEditor {...props} />} />
       <Route path="exports/:id" element={<ExportEditor {...props} />} />
       <Route path="*" element={<Page.Error />} />

@@ -184,6 +184,7 @@ Repeatable components and to-many relations are joined into one cell by default.
 
 - Without any entries, one row with empty cells is written
 - Custom columns are called once per row, with `item.victims` as the single entry, or `null` if there is none
+- The preview shows how many rows the source entries on this page produce. In this example, **2 rows from 1 entry** means both victims belong to the same crime. **Source entries per page** controls how many crimes to load.
 
 ### Several exports per content type
 
@@ -221,14 +222,18 @@ templateColumns: {
 
 ### Settings page
 
-Under **Settings → CSV Exporter** exports can be created, duplicated, edited and deleted without a restart. The date and time formats can be changed there too.
+Open **Settings → CSV Exporter** to search exports by name or content type. Each row shows the number of columns and where the export was defined. Choose **Preview** to check the data or **Edit** to change the saved export.
 
-- Exports from `config/csv-exporter.ts` are listed as well. Editing one saves a copy that is used instead, later changes to its entry in the file have no effect until you **reset** it
-- `filter` and `customColumns` can only be set in the file and always come from there
-- If a field used by a saved export is removed from the content type, the export stops with a message until it is updated
-- The settings are stored in the database, so they are not carried over by deploying your code
+1. Select **Create export**, choose a content type and give the export a name. If the content type uses Draft & Publish, choose which version to export.
+2. In **Available fields**, select at least one field from the content type itself. Search or open a relation or component to add nested fields.
+3. Check the headers in **CSV columns**. Drag rows or use the arrows to change their order. Choose **Add template column** to combine text and fields. For lists, **One row per** controls whether each item gets its own row.
+4. Choose **Create export** to save. Changes take effect immediately.
 
-Set `settingsPage: false` to turn it off.
+The **…** menu lets you duplicate an export, delete one created in the admin panel or **Reset to config file** to discard edits to a code-defined export. Edits override the editable settings in `config/csv-exporter.ts`. Filters and custom column functions always come from the file and are left out of duplicates.
+
+Under **File settings**, choose a date and time preset or enter your own formats, check the examples, set a time zone and configure the UTF-8 byte order mark. Select **Restore defaults** and then **Save settings** to revert to the configured defaults.
+
+Strapi stores these changes in the database. Deploying your code does not copy them between environments. If a field is removed from the content type, update the affected export before using it again. Set `settingsPage: false` to hide the settings page and ignore saved changes.
 
 ## 🔒 Permissions
 
@@ -241,13 +246,11 @@ To let a role use the settings page, enable **Settings → CSV Exporter → Mana
 
 ## 🖥️ Usage
 
-1. Open **CSV Exporter** in the sidebar
-2. Select a collection type and, if it is localized, a locale
-3. Adjust the columns. The preview and the CSV both follow your changes:
-   - Drag a column to reorder it
-   - Click ✕ to remove it
-   - After removing columns, **Reset All Columns** restores the default set and order
-4. Click **Download** to export all entries (up to `maxRows`, if set)
+1. Open **CSV Exporter** in the sidebar and select a saved export. For localized content, choose a locale.
+2. Review the data in **Preview**. To change just this download, open **Customize columns**. Drag rows or use the arrows to reorder them. Select **×** to remove a column and **+** beside its name to restore it. **Reset columns** restores the saved selection and order.
+3. Select **Download CSV** to export all matching entries across all pages, up to `maxRows` if set.
+
+To change the saved configuration for everyone, open **Manage exports** and choose **Edit** beside the export.
 
 The file is named `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`, e.g. `article-export-03_08_2026_14_30.csv`. Exports with their own name use their label instead, e.g. `articles-seo-export-03_08_2026_14_30.csv`.
 

@@ -28,6 +28,13 @@ export interface RelationCells {
   cells: string[];
 }
 
+/** Use the same header in the editor, the preview and the downloaded file. */
+export const columnHeader = (column: string): string =>
+  column
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
 export const templateConfig = (source: string): Pick<ColumnConfig, 'columns' | 'relation'> => {
   const config: Pick<ColumnConfig, 'columns' | 'relation'> = { columns: [] };
 
@@ -115,11 +122,18 @@ export const followRenames = (
   const before = relationCells(previous, ignore);
   const after = relationCells(next, ignore);
 
-  const renamed = order.map((entry) => {
-    const path = before.find(({ name, cells }) => name === entry || cells.includes(entry))?.path;
-    const relation = after.find((candidate) => candidate.path === path);
+  const renamed = order.flatMap((entry) => {
+    const source = before.find(({ name, cells }) => name === entry || cells.includes(entry));
+    if (!source) return [entry];
+    const relation = after.find((candidate) => candidate.path === source.path);
+    if (!relation) return [];
+    if (source.name === entry) return [relation.name];
 
-    return !relation || relation.cells.includes(entry) ? entry : relation.name;
+    // Removing one of two fields shortens the remaining header. Keep the
+    // surviving field's position even when the removed field appeared first.
+    const field = source.columns[source.cells.indexOf(entry)];
+    const index = relation.columns.indexOf(field);
+    return index < 0 ? [] : [relation.cells[index]];
   });
 
   return [...new Set(renamed)];
