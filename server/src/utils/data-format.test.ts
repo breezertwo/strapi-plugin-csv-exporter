@@ -209,6 +209,39 @@ describe('relations sharing a name', () => {
   });
 });
 
+describe('relation value formatting', () => {
+  it('formats relation columns like regular columns', async () => {
+    const config = {
+      columns: [],
+      relation: {
+        victims: {
+          column: ['born', 'foundAt', 'meta'],
+          relation: { weapon: { column: ['seizedOn'] } },
+        },
+      },
+    };
+    const victim = {
+      born: '1990-01-02',
+      foundAt: '2026-08-03T10:00:00.000Z',
+      meta: { a: 1 },
+      weapon: { seizedOn: '2026-08-04' },
+    };
+    const rows = await restructureData(
+      [{ victims: [victim, { ...victim, born: null }] }],
+      config,
+      uid,
+      { timeZone: 'Europe/Berlin' }
+    );
+
+    expect(rows[0]).toEqual({
+      'victims:born': '02.01.1990, ',
+      'victims:foundAt': '03.08.2026 12:00, 03.08.2026 12:00',
+      'victims:meta': '{"a":1}, {"a":1}',
+      weapon: '04.08.2026, 04.08.2026',
+    });
+  });
+});
+
 describe('relation with multiple configured columns', () => {
   it('splits every configured column into its own cell, not just the first', async () => {
     const config = {
