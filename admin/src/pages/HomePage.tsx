@@ -12,6 +12,7 @@ import {
 } from '@strapi/design-system';
 import { StrapiTable } from '../components/StrapiTable';
 import { ColumnSorter } from '../components/ColumnSorter';
+import { useErrorMessage } from '../utils/useErrorMessage';
 
 type DropDownValue = {
   label: string;
@@ -40,6 +41,7 @@ interface TableDataResponse {
 
 const HomePage = () => {
   const { get } = useFetchClient();
+  const getErrorMessage = useErrorMessage();
 
   const [dropDownData, setDropDownData] = useState<DropDownValues>({
     locales: [],
@@ -53,6 +55,7 @@ const HomePage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSuccessMessage, setIsSuccessMessage] = useState(false);
   const [isError, setIsError] = useState(false);
+  const [tableError, setTableError] = useState('');
   const [fileName, setFileName] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -172,6 +175,7 @@ const HomePage = () => {
     offsetOverride?: number
   ) => {
     setLoading(true);
+    setTableError('');
     if (value) {
       try {
         const offset = offsetOverride ?? (page - 1) * newPerPage;
@@ -197,6 +201,14 @@ const HomePage = () => {
 
         return table;
       } catch (error) {
+        setTableError(getErrorMessage(error));
+
+        if (resetSortedColumns) {
+          setColumns([]);
+          setSortedColumns([]);
+          setTableData([]);
+        }
+
         console.error('Error fetching table data:', error);
       } finally {
         setLoading(false);
@@ -296,7 +308,12 @@ const HomePage = () => {
           </Flex>
         )}
       </Flex>
-      {selectedValue && (
+      {selectedValue && tableError && (
+        <Status variant="danger">
+          <Typography>{tableError}</Typography>
+        </Status>
+      )}
+      {selectedValue && (!tableError || columns.length > 0) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           <Flex gap={3} alignItems="center">
             <Button

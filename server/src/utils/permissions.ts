@@ -274,7 +274,7 @@ export const unreadableRelationColumns = async (
   return unreadable;
 };
 
-const isExcluded = (attribute: any, excludePrivateFields: boolean): boolean =>
+export const isExcluded = (attribute: any, excludePrivateFields: boolean): boolean =>
   attribute?.type === "password" || (excludePrivateFields && Boolean(attribute?.private));
 
 export const excludedRelationColumns = (

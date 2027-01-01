@@ -57,6 +57,7 @@ export default [
     },
   },
   settingsRoute('GET', '', 'find'),
+  settingsRoute('GET', '/models', 'findModels'),
   settingsRoute('PUT', '/options', 'updateOptions'),
   settingsRoute('POST', '/exports', 'createExport'),
   settingsRoute('PUT', '/exports/:id', 'updateExport'),

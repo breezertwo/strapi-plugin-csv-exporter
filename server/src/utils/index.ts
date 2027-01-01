@@ -6,6 +6,7 @@ export * from './exports';
 export * from './data-format';
 export * from './validate-filter';
 export * from './locale';
+export * from './models';
 export * from './permissions';
 export * from './problems';
 export * from './query';

@@ -4,9 +4,11 @@ import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 
 import {
+  DEFAULT_FORMATS,
   EDITABLE_FIELDS,
   EDITABLE_OPTIONS,
   codeDefinition,
+  describeModels,
   exportLabel,
   findProblems,
   getPluginConfig,
@@ -80,8 +82,19 @@ const settings = ({ strapi }: { strapi: Core.Strapi }) => {
       return {
         exports: [...exports.values()].map((definition) => describe(definition, ignore)),
         options: saved.options ?? {},
-        defaults: pick(code, EDITABLE_OPTIONS),
+        defaults: { ...DEFAULT_FORMATS, ...pick(code, EDITABLE_OPTIONS) },
+        ignore,
       };
+    },
+
+    async findModels() {
+      const code = getPluginConfig(strapi);
+      const { exports } = mergeSettings(code, await readSettings(strapi));
+
+      return describeModels(strapi, {
+        excludePrivateFields: code.excludePrivateFields,
+        include: [...exports.values()].map(({ uid }) => uid),
+      });
     },
 
     async createExport(body: unknown) {

@@ -5,9 +5,9 @@ import { Drag, Cross } from '@strapi/icons';
 interface ColumnSorterProps {
   columns: string[];
   onColumnsReorder: (newOrder: string[]) => void;
-  onColumnDelete: (columnToDelete: string) => void;
-  onResetColumns: () => void;
-  originalColumnsCount: number;
+  onColumnDelete?: (columnToDelete: string) => void;
+  onResetColumns?: () => void;
+  originalColumnsCount?: number;
 }
 
 const ColumnSorter: React.FC<ColumnSorterProps> = ({
@@ -15,7 +15,7 @@ const ColumnSorter: React.FC<ColumnSorterProps> = ({
   onColumnsReorder,
   onColumnDelete,
   onResetColumns,
-  originalColumnsCount,
+  originalColumnsCount = 0,
 }) => {
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [draggedOver, setDraggedOver] = useState<number | null>(null);
@@ -78,7 +78,7 @@ const ColumnSorter: React.FC<ColumnSorterProps> = ({
 
   const handleDelete = (columnToDelete: string, event: React.MouseEvent) => {
     event.stopPropagation(); // Prevent triggering drag events
-    onColumnDelete(columnToDelete);
+    onColumnDelete?.(columnToDelete);
   };
 
   return (
@@ -153,19 +153,21 @@ const ColumnSorter: React.FC<ColumnSorterProps> = ({
             <Typography variant="pi" textColor="#252525">
               {formatColumnName(column)}
             </Typography>
-            <IconButton
-              onClick={(e) => handleDelete(column, e)}
-              label={`Delete ${formatColumnName(column)} column`}
-              variant="ghost"
-              size="S"
-              style={{
-                color: '#ee5a52',
-                marginLeft: '8px',
-                padding: '4px',
-              }}
-            >
-              <Cross />
-            </IconButton>
+            {onColumnDelete && (
+              <IconButton
+                onClick={(e) => handleDelete(column, e)}
+                label={`Delete ${formatColumnName(column)} column`}
+                variant="ghost"
+                size="S"
+                style={{
+                  color: '#ee5a52',
+                  marginLeft: '8px',
+                  padding: '4px',
+                }}
+              >
+                <Cross />
+              </IconButton>
+            )}
           </Flex>
         ))}
       </Flex>

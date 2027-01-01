@@ -2,15 +2,11 @@ import { TZDate } from '@date-fns/tz';
 import type { UID } from '@strapi/strapi';
 import { parseISO, format, isValid } from 'date-fns';
 
-import { parseTemplate, templateFields, type Template } from '../../../shared/template';
-import { toStringArray } from './query';
+import { cellName, relationCells, type RelationConfig } from '../../../shared/columns';
+import { parseTemplate, type Template } from '../../../shared/template';
 
-export interface RelationConfig {
-  column: string[];
-  relation?: {
-    [key: string]: RelationConfig;
-  };
-}
+export { expectedColumns, relationCells, templateConfig } from '../../../shared/columns';
+export type { RelationConfig } from '../../../shared/columns';
 
 export interface ContentTypeConfig {
   uid?: UID.ContentType;
@@ -65,29 +61,6 @@ const processRelations = (relations: { [key: string]: RelationConfig }): Record<
   return populate;
 };
 
-export const templateConfig = (source: string): ContentTypeConfig => {
-  const config: ContentTypeConfig = { columns: [], relation: {} };
-
-  for (const { path } of templateFields(source)) {
-    let columns = config.columns;
-    let relations = config.relation;
-
-    for (const key of path.slice(0, -1)) {
-      relations[key] ??= { column: [], relation: {} };
-      columns = relations[key].column;
-      relations = relations[key].relation;
-    }
-
-    const field = path[path.length - 1];
-
-    if (!columns.includes(field)) {
-      columns.push(field);
-    }
-  }
-
-  return config;
-};
-
 export const restructureObject = async (
   config: ContentTypeConfig,
   filter?: Record<string, any>,
@@ -112,71 +85,10 @@ export const restructureObject = async (
   return restructuredObject;
 };
 
-interface RelationCells {
-  path: string;
-  name: string;
-  columns: string[];
-  cells: string[];
-}
-
-// A relation with a single configured column keeps writing to its own key,
-// a relation with multiple configured columns is split
-const cellName = (name: string, column: string, columns: string[]): string =>
-  columns.length > 1 ? `${name}:${column}` : name;
-
-const cellNames = (name: string, columns: string[]): string[] =>
-  columns.length > 0 ? columns.map((column) => cellName(name, column, columns)) : [name];
-
-const flattenRelations = (
-  relations: { [key: string]: RelationConfig } = {},
-  parentPath = ''
-): { path: string; key: string; columns: string[] }[] =>
-  Object.entries(relations).flatMap(([key, relation]) => {
-    const path = parentPath ? `${parentPath}:${key}` : key;
-
-    return [
-      { path, key, columns: relation.column ?? [] },
-      ...flattenRelations(relation.relation, path),
-    ];
-  });
-
-const exportedFields = (config: ContentTypeConfig, ignore: string[]): string[] =>
-  (config.columns ?? []).filter((column) => !ignore.includes(column));
-
-// Relations are named after their own key, or their full path if that name clashes
-export const relationCells = (
-  config: ContentTypeConfig,
-  ignore: string[] = []
-): RelationCells[] => {
-  const relations = flattenRelations(config.relation);
-  const names = [...new Set(exportedFields(config, ignore)), ...relations.map(({ key }) => key)];
-
-  return relations.map(({ path, key, columns }) => {
-    const name = names.indexOf(key) === names.lastIndexOf(key) ? key : path;
-
-    return { path, name, columns, cells: cellNames(name, columns) };
-  });
-};
-
-export const expectedColumns = (config: ContentTypeConfig, ignore: string[] = []): string[] => {
-  const relations = relationCells(config, ignore);
-  const order = toStringArray(config.order);
-
-  const columns = [
-    ...exportedFields(config, ignore),
-    ...relations.flatMap(({ cells }) => cells),
-    ...Object.keys(config.customColumns ?? {}),
-    ...Object.keys(config.templateColumns ?? {}),
-  ];
-
-  const ordered = order.flatMap((entry) => [
-    entry,
-    ...(relations.find(({ name }) => name === entry)?.cells ?? []).filter(
-      (cell) => !order.includes(cell)
-    ),
-  ]);
-
-  return [...new Set([...ordered.filter((column) => columns.includes(column)), ...columns])];
+export const DEFAULT_FORMATS = {
+  dateFormat: 'dd.MM.yyyy HH:mm',
+  dateOnlyFormat: 'dd.MM.yyyy',
+  timeFormat: 'HH:mm',
 };
 
 interface FormatOptions {
@@ -192,16 +104,19 @@ const formatValue = (value: any, options: FormatOptions): any => {
   if (isISODateString(value)) {
     return format(
       new TZDate(value, options.timeZone ?? '+00:00'),
-      options.dateFormat ?? 'dd.MM.yyyy HH:mm'
+      options.dateFormat ?? DEFAULT_FORMATS.dateFormat
     );
   }
 
   if (isISODateOnlyString(value)) {
-    return format(parseISO(value), options.dateOnlyFormat ?? 'dd.MM.yyyy');
+    return format(parseISO(value), options.dateOnlyFormat ?? DEFAULT_FORMATS.dateOnlyFormat);
   }
 
   if (isISOTimeOnlyString(value)) {
-    return format(parseISO(`1970-01-01T${value}`), options.timeFormat ?? 'HH:mm');
+    return format(
+      parseISO(`1970-01-01T${value}`),
+      options.timeFormat ?? DEFAULT_FORMATS.timeFormat
+    );
   }
 
   if (Array.isArray(value)) {

@@ -27,9 +27,9 @@ interface RelationNode {
   columns: string[];
 }
 
-const IMPLICIT_COLUMNS = ['id', 'documentId'];
-const RELATION_TYPES = ['relation', 'component', 'media'];
-const HIDDEN_BUT_EXPORTABLE = ['plugin::upload.file', 'admin::user'];
+export const IMPLICIT_COLUMNS = ['id', 'documentId'];
+export const RELATION_TYPES = ['relation', 'component', 'media'];
+export const HIDDEN_BUT_EXPORTABLE = ['plugin::upload.file', 'admin::user'];
 
 const walkRelations = (
   strapi: Core.Strapi,
@@ -154,6 +154,9 @@ const findTemplateProblems = (
   });
 };
 
+export const isListAttribute = (attribute: any): boolean =>
+  Boolean(attribute?.repeatable || attribute?.multiple || /Many$/.test(attribute?.relation ?? ''));
+
 const findExpandProblems = (
   name: string,
   contentType: any,
@@ -164,8 +167,6 @@ const findExpandProblems = (
   }
 
   const attribute = contentType.attributes?.[expand];
-  const isList =
-    attribute?.repeatable || attribute?.multiple || /Many$/.test(attribute?.relation ?? '');
 
   if (!relation?.[expand]) {
     return [
@@ -176,7 +177,7 @@ const findExpandProblems = (
     ];
   }
 
-  return attribute && !isList
+  return attribute && !isListAttribute(attribute)
     ? [
         {
           level: 'warn',

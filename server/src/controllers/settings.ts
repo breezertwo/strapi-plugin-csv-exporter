@@ -8,6 +8,10 @@ const settings = ({ strapi }: { strapi: Core.Strapi }) => {
     async find(ctx: Context) {
       ctx.body = await service().find();
     },
+    async findModels(ctx: Context) {
+      ctx.body = await service().findModels();
+    },
+
     async createExport(ctx: Context) {
       ctx.body = await service().createExport(ctx.request.body);
       ctx.status = 201;

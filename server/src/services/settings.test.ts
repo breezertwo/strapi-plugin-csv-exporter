@@ -164,3 +164,59 @@ describe('options', () => {
     expect(stored()).toBeNull();
   });
 });
+
+describe('models', () => {
+  it('describes what can be selected', async () => {
+    const attributes = {
+      name: { type: 'string' },
+      password: { type: 'password' },
+      resetToken: { type: 'string', private: true },
+      hidden: { type: 'string' },
+      blocks: { type: 'dynamiczone' },
+      audit: relation('api::audit.audit'),
+      editors: { ...relation('admin::user'), relation: 'manyToMany' },
+      photo: { type: 'media', multiple: false },
+    };
+    const contentTypes = Object.fromEntries(
+      [
+        {
+          uid: 'api::person.person',
+          attributes,
+          config: { attributes: { hidden: { hidden: true } } },
+        },
+        { uid: 'api::audit.audit', visible: false, attributes: { ip: { type: 'string' } } },
+        {
+          uid: 'admin::user',
+          visible: false,
+          attributes: { username: { type: 'string' }, roles: relation('admin::role') },
+        },
+        { uid: 'plugin::upload.file', visible: false, attributes: { url: { type: 'string' } } },
+      ].map(({ visible = true, ...model }) => [
+        model.uid,
+        { ...contentType({}, { pluginOptions: { 'content-manager': { visible } } }), ...model },
+      ])
+    );
+    const strapi = {
+      config: { get: () => ({ excludePrivateFields: true, config: {} }) },
+      contentTypes,
+      components: {},
+      getModel: (model: string) => contentTypes[model],
+      store: () => ({ get: async () => null }),
+    } as unknown as Core.Strapi;
+
+    const { contentTypes: selectable, models } = await settings({ strapi }).findModels();
+
+    expect(selectable.map(({ uid }) => uid)).toEqual(['api::person.person']);
+    expect(models).toMatchObject({
+      'api::person.person': {
+        fields: ['id', 'documentId', 'name'],
+        relations: [
+          { name: 'editors', target: 'admin::user', isList: true },
+          { name: 'photo', target: 'plugin::upload.file', isList: false },
+        ],
+      },
+      'admin::user': { fields: ['id', 'username'], relations: [] },
+    });
+    expect(models).not.toHaveProperty(['api::audit.audit']);
+  });
+});

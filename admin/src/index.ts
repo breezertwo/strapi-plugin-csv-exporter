@@ -1,6 +1,7 @@
 import { PLUGIN_ID } from './pluginId';
 import { Initializer } from './components/Initializer';
 import { PluginIcon } from './components/PluginIcon';
+import { SETTINGS_PERMISSIONS, USAGE_PERMISSIONS } from './permissions';
 
 export default {
   register(app: any) {
@@ -12,7 +13,19 @@ export default {
         defaultMessage: 'CSV Exporter',
       },
       Component: () => import('./pages/App').then((mod) => ({ default: mod.App })),
-      permissions: [{ action: 'plugin::csv-exporter.usage', subject: null }],
+      permissions: USAGE_PERMISSIONS,
+    });
+
+    app.addSettingsLink('global', {
+      id: `${PLUGIN_ID}.settings`,
+      to: PLUGIN_ID,
+      intlLabel: {
+        id: `${PLUGIN_ID}.plugin.name`,
+        defaultMessage: 'CSV Exporter',
+      },
+      Component: () =>
+        import('./pages/settings/SettingsPage').then((mod) => ({ default: mod.SettingsPage })),
+      permissions: SETTINGS_PERMISSIONS,
     });
 
     app.registerPlugin({
