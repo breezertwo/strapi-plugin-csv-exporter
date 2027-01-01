@@ -1,34 +1,15 @@
 import type { Core, UID } from '@strapi/strapi';
 
-import { CONFIG_NAMESPACE, getPluginConfig, type ResolvedCSVExporterConfig } from './config';
+import { getPluginConfig, isSettingsPageEnabled, type ResolvedCSVExporterConfig } from './config';
 import type { ContentTypeConfig, CSVExporterPlugin, RelationConfig } from './data-format';
-
-const EDITABLE_OPTIONS = [
-  'dateFormat',
-  'dateOnlyFormat',
-  'timeFormat',
-  'timeZone',
-  'bom',
-] as const satisfies (keyof CSVExporterPlugin)[];
-
-const EDITABLE_FIELDS = [
-  'dropdownLabel',
-  'columns',
-  'relation',
-  'expand',
-  'order',
-  'status',
-] as const satisfies (keyof ContentTypeConfig)[];
-
-export type SavedOptions = Pick<CSVExporterPlugin, (typeof EDITABLE_OPTIONS)[number]>;
-export type SavedExport = Pick<ContentTypeConfig, (typeof EDITABLE_FIELDS)[number]>;
-
-export interface SavedSettings {
-  version: 1;
-  options?: SavedOptions;
-  edits?: Record<string, SavedExport>;
-  exports?: Record<string, SavedExport & { uid: UID.ContentType }>;
-}
+import {
+  EDITABLE_FIELDS,
+  EDITABLE_OPTIONS,
+  readSettings,
+  type SavedAdminExport,
+  type SavedExport,
+  type SavedSettings,
+} from './settings';
 
 export interface ExportDefinition {
   id: string;
@@ -37,6 +18,8 @@ export interface ExportDefinition {
   config: ContentTypeConfig;
   /** What to fetch, which can be more than what is exported */
   query: ContentTypeConfig;
+  /** The entry an edit replaces */
+  code?: ContentTypeConfig;
 }
 
 export type ExporterConfig = Omit<ResolvedCSVExporterConfig, 'config'> & {
@@ -45,7 +28,10 @@ export type ExporterConfig = Omit<ResolvedCSVExporterConfig, 'config'> & {
 
 type Relations = Record<string, RelationConfig>;
 
-const pick = <T extends object, K extends keyof T>(source: T, keys: readonly K[]): Pick<T, K> =>
+export const pick = <T extends object, K extends keyof T>(
+  source: T,
+  keys: readonly K[]
+): Pick<T, K> =>
   Object.fromEntries(
     keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]])
   ) as Pick<T, K>;
@@ -66,22 +52,25 @@ const mergeRelations = (a: Relations = {}, b: Relations = {}): Relations =>
     ])
   );
 
-const resolveCodeExport = (
+export const codeDefinition = (id: string, code: ContentTypeConfig): ExportDefinition => ({
+  id,
+  uid: (code.uid ?? id) as UID.ContentType,
+  source: 'code',
+  config: code,
+  query: code,
+});
+
+const editedDefinition = (
   id: string,
   code: ContentTypeConfig,
-  edit?: SavedExport
+  edit: SavedExport
 ): ExportDefinition => {
-  const uid = (code.uid ?? id) as UID.ContentType;
-
-  if (!edit) {
-    return { id, uid, source: 'code', config: code, query: code };
-  }
-
+  const { uid } = codeDefinition(id, code);
   const { filter, customColumns, expand } = code;
   const config: ContentTypeConfig = { ...pick(edit, EDITABLE_FIELDS), filter };
 
   if (Object.keys(customColumns ?? {}).length === 0) {
-    return { id, uid, source: 'edited', config, query: config };
+    return { id, uid, source: 'edited', config, query: config, code };
   }
 
   // Custom columns rely on the data and row shape of their own entry
@@ -97,13 +86,11 @@ const resolveCodeExport = (
       columns: mergeFields(code.columns, config.columns),
       relation: mergeRelations(code.relation, config.relation),
     },
+    code,
   };
 };
 
-const resolveAdminExport = (
-  id: string,
-  { uid, ...saved }: SavedExport & { uid: UID.ContentType }
-): ExportDefinition => {
+const adminDefinition = (id: string, { uid, ...saved }: SavedAdminExport): ExportDefinition => {
   const config = pick(saved, EDITABLE_FIELDS);
 
   return { id, uid, source: 'admin', config, query: config };
@@ -111,30 +98,36 @@ const resolveAdminExport = (
 
 export const resolveExports = (
   code: CSVExporterPlugin['config'],
-  saved?: SavedSettings | null
+  saved: SavedSettings
 ): Map<string, ExportDefinition> => {
   const definitions = [
-    ...Object.entries(saved?.exports ?? {}).map(([id, entry]) => resolveAdminExport(id, entry)),
+    ...Object.entries(saved.exports ?? {}).map(([id, entry]) => adminDefinition(id, entry)),
     ...Object.entries(code)
       .filter(([, entry]) => entry)
-      .map(([id, entry]) => resolveCodeExport(id, entry, saved?.edits?.[id])),
+      .map(([id, entry]) => {
+        const edit = saved.edits?.[id];
+
+        return edit ? editedDefinition(id, entry, edit) : codeDefinition(id, entry);
+      }),
   ];
 
   return new Map(definitions.map((definition) => [definition.id, definition]));
 };
 
-export const getExporterConfig = async (strapi: Core.Strapi): Promise<ExporterConfig> => {
-  const { config, ...options } = getPluginConfig(strapi);
-  const saved = (await strapi
-    .store({ type: 'plugin', name: CONFIG_NAMESPACE, key: 'settings' })
-    .get({})) as SavedSettings | null;
+export const mergeSettings = (
+  { config, ...options }: ResolvedCSVExporterConfig,
+  saved: SavedSettings
+): ExporterConfig => ({
+  ...options,
+  ...pick(saved.options ?? {}, EDITABLE_OPTIONS),
+  exports: resolveExports(config, saved),
+});
 
-  return {
-    ...options,
-    ...pick(saved?.options ?? {}, EDITABLE_OPTIONS),
-    exports: resolveExports(config, saved),
-  };
-};
+export const getExporterConfig = async (strapi: Core.Strapi): Promise<ExporterConfig> =>
+  mergeSettings(
+    getPluginConfig(strapi),
+    isSettingsPageEnabled(strapi) ? await readSettings(strapi) : { version: 1 }
+  );
 
 export const exportLabel = ({ id, uid, config }: ExportDefinition, displayName?: string): string =>
   config.dropdownLabel ?? (id === uid ? (displayName ?? uid) : id);

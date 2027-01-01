@@ -5,10 +5,10 @@ import { findExport, isApplicationError } from './errors';
 import { resolveExports } from './exports';
 
 const uid = 'api::article.article';
-const exports = resolveExports({
-  [uid]: { columns: ['title'] },
-  'articles-full': { uid, columns: ['title'] },
-});
+const exports = resolveExports(
+  { [uid]: { columns: ['title'] }, 'articles-full': { uid, columns: ['title'] } },
+  { version: 1 }
+);
 const contentTypes = { [uid]: { kind: 'collectionType', attributes: {} } } as any;
 
 describe('findExport', () => {

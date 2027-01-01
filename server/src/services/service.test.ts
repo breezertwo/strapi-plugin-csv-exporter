@@ -827,6 +827,20 @@ describe('several exports per content type', () => {
     expect(csv).toBe('\uFEFFIdentifier\r\n001\r\n');
   });
 
+  it.each(['getTableData', 'downloadCSV'] as const)(
+    '%s rejects a saved export whose column no longer exists before fetching anything',
+    async (method) => {
+      const { strapi, findMany } = makeStrapi({
+        exports: { x: { uid: crimeUid, dropdownLabel: 'X', columns: ['identifier', 'renamed'] } },
+      });
+
+      await expect(service({ strapi })[method](fakeCtx({ id: 'x' }))).rejects.toThrow(
+        /has to be updated in the settings.*unknown column\(s\): renamed/
+      );
+      expect(findMany).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps custom columns working after the admin removed what they read', async () => {
     const { strapi, findMany } = makeStrapi({ edits: { [crimeUid]: { columns: ['place'] } } });
 

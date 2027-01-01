@@ -12,6 +12,7 @@ import {
   isLocalizedContentType,
   getExporterConfig,
   findExport,
+  assertNotOutdated,
   exportLabel,
   exportFileName,
   assertCanReadContentType,
@@ -123,6 +124,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
       const definition = findExport(ctx.query.id, exporterConfig.exports, strapi.contentTypes);
       const { id, uid, config } = definition;
       const permissionChecker = assertCanReadContentType(strapi, ctx, uid);
+      assertNotOutdated(strapi, definition, ignore);
 
       const limit = clampPageSize(parseInt(ctx.query.limit as string, 10) || 10);
       const offset = parseInt(ctx.query.offset as string, 10) || 0;
@@ -204,6 +206,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
       const definition = findExport(ctx.query.id, exporterConfig.exports, strapi.contentTypes);
       const { id, uid, config } = definition;
       const permissionChecker = assertCanReadContentType(strapi, ctx, uid);
+      assertNotOutdated(strapi, definition, ignore);
 
       const sortOrder = toStringArray(ctx.query.sortOrder);
       const locale = (ctx.query.locale as string) || (await getDefaultLocale(strapi));

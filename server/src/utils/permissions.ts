@@ -13,6 +13,16 @@ export const permissions = [
   },
 ];
 
+export const settingsPermissions = [
+  {
+    section: "settings",
+    category: "CSV Exporter",
+    pluginName: "csv-exporter",
+    displayName: "Manage exports",
+    uid: "settings.manage",
+  },
+];
+
 export interface PermissionChecker {
   cannot: { read: () => boolean };
   sanitizeOutput: (data: Record<string, any>) => Promise<Record<string, any>>;
@@ -181,12 +191,15 @@ const readableFields = async (
   }
 };
 
-const isManagedContentType = (model: any): boolean =>
+export const isManagedContentType = (model: any): boolean =>
   model?.modelType === "contentType" &&
   (model.pluginOptions?.["content-manager"]?.visible ?? true) === true;
 
-const relatedModel = (strapi: Core.Strapi, attribute: any): any => {
-  const target = attribute?.component ?? attribute?.target;
+export const relatedModel = (strapi: Core.Strapi, attribute: any): any => {
+  const target =
+    attribute?.type === "media"
+      ? "plugin::upload.file"
+      : (attribute?.component ?? attribute?.target);
 
   return target ? strapi.getModel(target) : undefined;
 };

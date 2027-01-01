@@ -7,4 +7,6 @@ export * from './data-format';
 export * from './validate-filter';
 export * from './locale';
 export * from './permissions';
+export * from './problems';
 export * from './query';
+export * from './settings';

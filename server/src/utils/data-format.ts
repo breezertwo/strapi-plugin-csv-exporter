@@ -40,6 +40,7 @@ export interface CSVExporterPlugin {
   bom?: boolean;
   batchSize?: number;
   maxRows?: number;
+  settingsPage?: boolean;
   config: { [uid in UID.ContentType]?: ContentTypeConfig } & { [id: string]: ContentTypeConfig };
 }
 
