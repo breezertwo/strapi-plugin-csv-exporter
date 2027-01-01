@@ -185,6 +185,12 @@ const isManagedContentType = (model: any): boolean =>
   model?.modelType === "contentType" &&
   (model.pluginOptions?.["content-manager"]?.visible ?? true) === true;
 
+const relatedModel = (strapi: Core.Strapi, attribute: any): any => {
+  const target = attribute?.component ?? attribute?.target;
+
+  return target ? strapi.getModel(target) : undefined;
+};
+
 const readableRelationFields = async (
   strapi: Core.Strapi,
   ctx: Context,
@@ -207,8 +213,7 @@ const readableRelationFields = async (
       }
     }
 
-    const target = attribute?.component ?? attribute?.target;
-    model = target ? strapi.getModel(target) : undefined;
+    model = relatedModel(strapi, attribute);
     checker = isManagedContentType(model) ? createChecker(strapi, ctx, model.uid) : null;
 
     if (checker?.cannot.read()) {
@@ -256,17 +261,48 @@ export const unreadableRelationColumns = async (
   return unreadable;
 };
 
+const isExcluded = (attribute: any, excludePrivateFields: boolean): boolean =>
+  attribute?.type === "password" || (excludePrivateFields && Boolean(attribute?.private));
+
+export const excludedRelationColumns = (
+  strapi: Core.Strapi,
+  uid: UID.ContentType,
+  config: ContentTypeConfig,
+  ignore: string[] = [],
+  excludePrivateFields = false,
+): Set<string> => {
+  const excluded = new Set<string>();
+
+  for (const { path, columns, cells } of relationCells(config, ignore)) {
+    let model: any = strapi.contentTypes[uid];
+    let isPathExcluded = false;
+
+    for (const key of path.split(":")) {
+      const attribute = model?.attributes?.[key];
+
+      isPathExcluded ||= isExcluded(attribute, excludePrivateFields);
+      model = relatedModel(strapi, attribute);
+    }
+
+    cells.forEach((cell, index) => {
+      if (isPathExcluded || isExcluded(model?.attributes?.[columns[index]], excludePrivateFields)) {
+        excluded.add(cell);
+      }
+    });
+  }
+
+  return excluded;
+};
+
 export const permittedColumns = async (
   checker: PermissionChecker,
   columns: string[],
   attributes: Record<string, any> = {},
   excludePrivateFields = false,
 ): Promise<string[]> => {
-  const candidates = columns.filter((column) => {
-    const attribute = attributes[column];
-
-    return (!excludePrivateFields || !attribute?.private) && attribute?.type !== "password";
-  });
+  const candidates = columns.filter(
+    (column) => !isExcluded(attributes[column], excludePrivateFields),
+  );
 
   const fields = candidates.filter((column) => attributes[column]);
 
