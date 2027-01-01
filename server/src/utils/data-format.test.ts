@@ -123,6 +123,92 @@ describe('expectedColumns', () => {
   });
 });
 
+describe('order', () => {
+  const config = {
+    columns: ['title', 'slug', 'imageLegend'],
+    relation: { image: { column: ['name'] }, author: { column: ['name', 'id'] } },
+    customColumns: { summary: { column: () => 'x' } },
+  };
+
+  it('mixes columns, relations and custom columns, and appends whatever is not listed', () => {
+    expect(
+      expectedColumns({ ...config, order: ['summary', 'title', 'image', 'nope', 'imageLegend'] })
+    ).toEqual(['summary', 'title', 'image', 'imageLegend', 'slug', 'author:name', 'author:id']);
+  });
+
+  it('expands a relation in place, except for columns that are listed on their own', () => {
+    expect(expectedColumns({ ...config, order: ['author', 'title'] }).slice(0, 3)).toEqual([
+      'author:name',
+      'author:id',
+      'title',
+    ]);
+    expect(
+      expectedColumns({ ...config, order: ['author', 'title', 'author:id'] }).slice(0, 3)
+    ).toEqual(['author:name', 'title', 'author:id']);
+  });
+});
+
+describe('relations sharing a name', () => {
+  it('uses the full path for the nested relation and keeps both values', async () => {
+    const config = {
+      columns: ['identifier'],
+      relation: {
+        weapon: { column: ['name'] },
+        victims: { column: ['name'], relation: { weapon: { column: ['name'] } } },
+      },
+    };
+    const rows = await restructureData(
+      [
+        {
+          identifier: '001',
+          weapon: { name: 'rope' },
+          victims: [
+            { name: 'a', weapon: { name: 'knife' } },
+            { name: 'b', weapon: null },
+          ],
+        },
+      ],
+      config,
+      uid,
+      {}
+    );
+
+    expect(rows).toEqual([
+      { identifier: '001', weapon: 'rope', victims: 'a, b', 'victims:weapon': 'knife, ' },
+    ]);
+    expect(expectedColumns(config)).toEqual(['identifier', 'weapon', 'victims', 'victims:weapon']);
+  });
+
+  it('tells nested relations apart regardless of how many columns they have', () => {
+    expect(
+      expectedColumns({
+        columns: [],
+        relation: {
+          victims: { column: ['age'], relation: { weapon: { column: ['name', 'id'] } } },
+          suspects: { column: ['age'], relation: { weapon: { column: ['name'] } } },
+        },
+        order: ['suspects:weapon', 'victims:weapon'],
+      })
+    ).toEqual([
+      'suspects:weapon',
+      'victims:weapon:name',
+      'victims:weapon:id',
+      'victims',
+      'suspects',
+    ]);
+  });
+
+  it('treats a plain column as a clash unless it is ignored', () => {
+    const config = {
+      columns: ['status'],
+      relation: { author: { column: ['name'], relation: { status: { column: ['label'] } } } },
+    };
+
+    expect(expectedColumns(config)).toEqual(['status', 'author', 'author:status']);
+    expect(expectedColumns(config, ['status'])).toEqual(['author', 'status']);
+  });
+});
+
 describe('relation with multiple configured columns', () => {
   it('splits every configured column into its own cell, not just the first', async () => {
     const config = {

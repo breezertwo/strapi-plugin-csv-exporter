@@ -18,6 +18,7 @@ const article = {
     title: { type: 'string' },
     createdAt: { type: 'datetime' },
     author: { type: 'relation', relation: 'oneToOne', target: 'api::author.author' },
+    gallery: { type: 'media', multiple: true },
   },
 };
 
@@ -81,7 +82,7 @@ describe('validatePluginConfig', () => {
           config: {
             'api::article.article': {
               columns: ['title', 'createdAt', 'id', 'documentId'],
-              relation: { author: { column: ['name'] } },
+              relation: { author: { column: ['name'] }, gallery: { column: ['name'] } },
             },
           },
         },
@@ -128,6 +129,28 @@ describe('validatePluginConfig', () => {
       )
     );
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('not a relation'));
+  });
+
+  it('reports only the ordered columns that are not exported', () => {
+    validatePluginConfig(
+      fakeStrapi(
+        {
+          ignore: ['createdAt'],
+          config: {
+            'api::article.article': {
+              columns: ['title', 'createdAt'],
+              relation: { author: { column: ['name', 'id'] } },
+              customColumns: { slug: { column: () => 'x' } },
+              order: ['author', 'author:id', 'slug', 'createdAt', 'nope'],
+            },
+          },
+        },
+        { 'api::article.article': article }
+      )
+    );
+
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('not exported: nope.'));
   });
 
   it('warns when a single type is configured', () => {

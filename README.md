@@ -19,6 +19,7 @@ A highly configurable Strapi plugin that allows you to export your content types
 - **Easy CSV Export**: Export your Strapi collections to CSV format
 - **Interactive Table Preview**: View your data before export in the Admin Panel
 - **Flexible Configuration**: Configure which content types, collumns & relations are available for export
+- **Default Column Order**: Define the initial order of columns, relations & custom columns in the config
 - **Drag & Drop Column Reordering**: Reorder columns for both table display and CSV output in the Admin Panel
 - **i18n Support**: Export your content types based on your configured locales
 - **Permissions**: Enable for selected useres only and respects current user permissions per field & locale
@@ -77,11 +78,18 @@ module.exports = (): CSVExporterPlugin => ({
       // Configuring multiple columns splits them into one cell per column (e.g. "author:name", "author:id").
       // Multiple related records are combined into comma-separated lists (e.g. "author:name": "John, Jane", "author:id": "1, 2").
       // Lists preserve record order; missing values leave empty positions.
+      // Nested relations are also exported under their own name. If that name is already taken by another
+      // column or relation, the full path is used instead (e.g. "author:image").
       relation: {
         author: {
           column: ['name', 'id'],
         }
       },
+
+      // Default column order (optional). Accepts columns, relations and custom columns by the name they are exported under.
+      // A relation with multiple columns can be placed as a whole ("author") or per column ("author:name").
+      // Columns that are not listed are added at the end.
+      order: ['title', 'author', 'createdAt'],
 
       // Filters to apply to the query (optional)
       filter: {

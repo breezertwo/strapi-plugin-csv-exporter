@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
-import type { CSVExporterPlugin } from './data-format';
+import { expectedColumns, relationCells, type CSVExporterPlugin } from './data-format';
+import { toStringArray } from './query';
 
 export const CONFIG_NAMESPACE = 'csv-exporter';
 
@@ -82,6 +83,21 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
       );
     }
 
+    const orderable = [
+      ...contentTypeConfig.columns,
+      ...expectedColumns(contentTypeConfig, pluginConfig.ignore),
+      ...relationCells(contentTypeConfig, pluginConfig.ignore).map(({ name }) => name),
+    ];
+    const unknownOrder = toStringArray(contentTypeConfig.order).filter(
+      (column) => !orderable.includes(column)
+    );
+    if (unknownOrder.length > 0) {
+      strapi.log.warn(
+        `[csv-exporter] "${uid}" orders column(s) that are not exported: ${unknownOrder.join(', ')}. ` +
+          `Available: ${[...new Set(orderable)].join(', ')}.`
+      );
+    }
+
     for (const relationKey of Object.keys(contentTypeConfig.relation ?? {})) {
       const attribute = contentType.attributes?.[relationKey];
 
@@ -89,7 +105,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
         strapi.log.warn(
           `[csv-exporter] "${uid}" declares a relation on unknown field "${relationKey}".`
         );
-      } else if (attribute.type !== 'relation' && attribute.type !== 'component') {
+      } else if (!['relation', 'component', 'media'].includes(attribute.type)) {
         strapi.log.warn(
           `[csv-exporter] "${uid}.${relationKey}" is of type "${attribute.type}", not a relation.`
         );

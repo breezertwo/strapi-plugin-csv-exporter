@@ -2,6 +2,8 @@ import { TZDate } from '@date-fns/tz';
 import type { UID } from '@strapi/strapi';
 import { parseISO, format, isValid } from 'date-fns';
 
+import { toStringArray } from './query';
+
 export interface RelationConfig {
   column: string[];
   relation?: {
@@ -14,6 +16,7 @@ export interface ContentTypeConfig {
   relation?: {
     [key: string]: RelationConfig;
   };
+  order?: string[];
   dropdownLabel?: string;
   filter?: Record<string, any>;
   status?: 'draft' | 'published';
@@ -83,24 +86,69 @@ export const restructureObject = async (
   return restructuredObject;
 };
 
+interface RelationCells {
+  path: string;
+  name: string;
+  cells: string[];
+}
+
 // A relation with a single configured column keeps writing to its own key,
 // a relation with multiple configured columns is split
-const relationColumns = (relations: { [key: string]: RelationConfig } = {}): string[] =>
-  Object.entries(relations).flatMap(([key, relation]) => [
-    ...((relation.column?.length ?? 0) > 1
-      ? relation.column.map((column) => `${key}:${column}`)
-      : [key]),
-    ...relationColumns(relation.relation),
-  ]);
+const cellName = (name: string, column: string, columns: string[]): string =>
+  columns.length > 1 ? `${name}:${column}` : name;
+
+const cellNames = (name: string, columns: string[]): string[] =>
+  columns.length > 0 ? columns.map((column) => cellName(name, column, columns)) : [name];
+
+const flattenRelations = (
+  relations: { [key: string]: RelationConfig } = {},
+  parentPath = ''
+): { path: string; key: string; columns: string[] }[] =>
+  Object.entries(relations).flatMap(([key, relation]) => {
+    const path = parentPath ? `${parentPath}:${key}` : key;
+
+    return [
+      { path, key, columns: relation.column ?? [] },
+      ...flattenRelations(relation.relation, path),
+    ];
+  });
+
+const exportedFields = (config: ContentTypeConfig, ignore: string[]): string[] =>
+  (config.columns ?? []).filter((column) => !ignore.includes(column));
+
+// Relations are named after their own key, or their full path if that name clashes
+export const relationCells = (
+  config: ContentTypeConfig,
+  ignore: string[] = []
+): RelationCells[] => {
+  const relations = flattenRelations(config.relation);
+  const names = [...new Set(exportedFields(config, ignore)), ...relations.map(({ key }) => key)];
+
+  return relations.map(({ path, key, columns }) => {
+    const name = names.indexOf(key) === names.lastIndexOf(key) ? key : path;
+
+    return { path, name, cells: cellNames(name, columns) };
+  });
+};
 
 export const expectedColumns = (config: ContentTypeConfig, ignore: string[] = []): string[] => {
+  const relations = relationCells(config, ignore);
+  const order = toStringArray(config.order);
+
   const columns = [
-    ...(config.columns ?? []).filter((column) => !ignore.includes(column)),
-    ...relationColumns(config.relation),
+    ...exportedFields(config, ignore),
+    ...relations.flatMap(({ cells }) => cells),
     ...Object.keys(config.customColumns ?? {}),
   ];
 
-  return [...new Set(columns)];
+  const ordered = order.flatMap((entry) => [
+    entry,
+    ...(relations.find(({ name }) => name === entry)?.cells ?? []).filter(
+      (cell) => !order.includes(cell)
+    ),
+  ]);
+
+  return [...new Set([...ordered.filter((column) => columns.includes(column)), ...columns])];
 };
 
 export const restructureData = async (
@@ -115,6 +163,10 @@ export const restructureData = async (
     ignore?: string[];
   }
 ): Promise<Record<string, string>[]> => {
+  const relationNames = new Map(
+    relationCells(config, options.ignore).map(({ path, name }) => [path, name])
+  );
+
   return data.map((item: Record<string, any>) => {
     const restructuredItem = {};
 
@@ -157,7 +209,13 @@ export const restructureData = async (
     // Process relations
     for (const [relationKey, relationConfig] of Object.entries(config.relation || {})) {
       if (relationKey in item) {
-        parseNestedRelations(item[relationKey], relationConfig, restructuredItem, relationKey);
+        parseNestedRelations(
+          item[relationKey],
+          relationConfig,
+          restructuredItem,
+          relationKey,
+          relationNames
+        );
       }
     }
 
@@ -174,15 +232,15 @@ const parseNestedRelations = (
   item: any,
   relationConfig: RelationConfig,
   result: Record<string, any>,
-  parentKey: string = ''
+  path: string,
+  relationNames: Map<string, string>
 ) => {
   if (!item || typeof item !== 'object') {
     return;
   }
 
-  // `parentKey` (e.g. "author") or multiple (e.g. "author:name", "author:id").
   const columns = relationConfig.column ?? [];
-  const cellKey = (column: string) => (columns.length > 1 ? `${parentKey}:${column}` : parentKey);
+  const name = relationNames.get(path);
 
   // Handle arrays
   if (Array.isArray(item)) {
@@ -194,10 +252,13 @@ const parseNestedRelations = (
     // including duplicates, falsy values, and blanks for missing fields or relations.
     const rows: Record<string, any>[] = item.map((arrayItem) => {
       const row: Record<string, any> = {};
-      parseNestedRelations(arrayItem, relationConfig, row, parentKey);
+      parseNestedRelations(arrayItem, relationConfig, row, path, relationNames);
       return row;
     });
-    const keys = new Set([...columns.map(cellKey), ...rows.flatMap((row) => Object.keys(row))]);
+    const keys = new Set([
+      ...columns.map((column) => cellName(name, column, columns)),
+      ...rows.flatMap((row) => Object.keys(row)),
+    ]);
 
     for (const key of keys) {
       result[key] = rows.map((row) => row[key] ?? '').join(', ');
@@ -210,7 +271,7 @@ const parseNestedRelations = (
   // Get each configured column's value
   for (const column of columns) {
     if (column in item) {
-      result[cellKey(column)] = item[column];
+      result[cellName(name, column, columns)] = item[column];
     }
   }
 
@@ -218,7 +279,13 @@ const parseNestedRelations = (
   if (relationConfig.relation) {
     for (const [nestedKey, nestedConfig] of Object.entries(relationConfig.relation)) {
       if (nestedKey in item) {
-        parseNestedRelations(item[nestedKey], nestedConfig, result, nestedKey);
+        parseNestedRelations(
+          item[nestedKey],
+          nestedConfig,
+          result,
+          `${path}:${nestedKey}`,
+          relationNames
+        );
       }
     }
   }
