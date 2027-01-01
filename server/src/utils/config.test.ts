@@ -18,6 +18,7 @@ const article = {
     title: { type: 'string' },
     createdAt: { type: 'datetime' },
     author: { type: 'relation', relation: 'oneToOne', target: 'api::author.author' },
+    gallery: { type: 'media', multiple: true },
   },
 };
 
@@ -81,7 +82,7 @@ describe('validatePluginConfig', () => {
           config: {
             'api::article.article': {
               columns: ['title', 'createdAt', 'id', 'documentId'],
-              relation: { author: { column: ['name'] } },
+              relation: { author: { column: ['name'] }, gallery: { column: ['name'] } },
             },
           },
         },

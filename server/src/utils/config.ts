@@ -105,7 +105,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
         strapi.log.warn(
           `[csv-exporter] "${uid}" declares a relation on unknown field "${relationKey}".`
         );
-      } else if (attribute.type !== 'relation' && attribute.type !== 'component') {
+      } else if (!['relation', 'component', 'media'].includes(attribute.type)) {
         strapi.log.warn(
           `[csv-exporter] "${uid}.${relationKey}" is of type "${attribute.type}", not a relation.`
         );
