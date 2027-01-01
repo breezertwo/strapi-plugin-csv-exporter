@@ -149,8 +149,7 @@ module.exports = (): CSVExporterPlugin => ({
 
 ### One row per entry
 
-Repeatable components and to-many relations are joined into one cell by default. Set `expand` to the name of
-one of them to write a row for each of its entries instead:
+Repeatable components and to-many relations are joined into one cell by default. Set `expand` to write a row for each of its entries instead:
 
 ```javascript
 'api::crime.crime': {
@@ -175,8 +174,7 @@ one of them to write a row for each of its entries instead:
 | 001        | 03.08.2026 | victim-b     | 44          | fists  |
 
 - Without any entries, one row with empty cells is written
-- Custom columns are called once per row, with `item.victims` being the single entry, or `null` if there is none
-- `maxRows` limits the written rows, while the preview in the Admin Panel pages and counts by content type entry
+- Custom columns are called once per row, with `item.victims` as the single entry, or `null` if there is none
 
 ## 🔒 Permissions
 
@@ -187,45 +185,16 @@ For a user to export a collection set up the following permissions:
 
 ## 🖥️ Usage
 
-### Accessing the Plugin
+1. Open **CSV Exporter** in the sidebar
+2. Select a collection type and, if it is localized, a locale
+3. Adjust the columns. The preview and the CSV both follow your changes:
+   - Drag a column to reorder it
+   - Click ✕ to remove it
+   - After removing columns, **Reset All Columns** restores the default set and order
+4. Click **Download** to export all entries (up to `maxRows`, if set)
 
-1. Navigate to **CSV Exporter** in your side bar panel
-2. The plugin interface will load with your configured content types in the dropdown
-
-### Using the Interface
-
-#### 1. Select Content Type
-
-- Use the dropdown to select which content type to export
-- The table shows a preview of your data
-
-#### 2. Manage Columns
-
-**Reorder Columns:**
-
-- Drag and drop column items to reorder them
-- The table and CSV export will use this new order
-
-**Delete Columns:**
-
-- Click the ❌ button on any column to remove it
-- Deleted columns won't appear in the table or CSV export
-
-#### 3. Download CSV
-
-- Click the "Download" button to generate and download your CSV
-- Format: `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`
+The file is named `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`, e.g. `article-export-03_08_2026_14_30.csv`.
 
 ## 📄 License
 
 This project is licensed under the MIT License — see the [LICENSE](LICENSE.md) file for details.
-
-If you find this plugin helpful, please consider:
-
----
-
-- ⭐ **Starring** the repository
-- 🐛 **Reporting** bugs and issues
-- 🤝 **Contributing** to the project
-- 💡 **Suggesting** new features
-- 📣 **Sharing** with others who might benefit
