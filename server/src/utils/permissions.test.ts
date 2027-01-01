@@ -3,6 +3,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Context } from "koa";
 
 import {
+  excludedRelationColumns,
   permittedColumns,
   sanitizeRows,
   scopeQueryToPermissions,
@@ -228,5 +229,68 @@ describe("unreadableRelationColumns", () => {
 
   it("keeps every column on Strapi versions that do not restrict related entries", async () => {
     await expect(unreadable(null, {})).resolves.toEqual([]);
+  });
+});
+
+describe("excludedRelationColumns", () => {
+  const relation = (extra = {}) => ({ type: "relation", target: "author", ...extra });
+  const models: Record<string, any> = {
+    article: {
+      attributes: {
+        author: relation(),
+        reviewer: relation({ private: true }),
+        parts: { type: "component", component: "part" },
+      },
+    },
+    author: {
+      attributes: {
+        name: {},
+        salary: { private: true },
+        password: { type: "password" },
+        boss: relation(),
+      },
+    },
+    part: { attributes: { label: {}, note: { private: true } } },
+  };
+  const strapi = {
+    contentTypes: models,
+    getModel: (uid: string) => models[uid],
+  } as unknown as Core.Strapi;
+
+  const config = {
+    columns: ["title"],
+    relation: {
+      author: {
+        column: ["name", "salary", "password"],
+        relation: { boss: { column: ["salary"] } },
+      },
+      reviewer: { column: ["id", "name"] },
+      parts: { column: ["label", "note"] },
+    },
+  };
+
+  const excluded = (excludePrivateFields: boolean) => [
+    ...excludedRelationColumns(
+      strapi,
+      "article" as UID.ContentType,
+      config,
+      [],
+      excludePrivateFields,
+    ),
+  ];
+
+  it("lists private fields of relations and components, and every cell of a private relation", () => {
+    expect(excluded(true)).toEqual([
+      "author:salary",
+      "author:password",
+      "boss",
+      "reviewer:id",
+      "reviewer:name",
+      "parts:note",
+    ]);
+  });
+
+  it("only lists passwords when private fields are exported", () => {
+    expect(excluded(false)).toEqual(["author:password"]);
   });
 });

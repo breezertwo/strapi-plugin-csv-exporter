@@ -462,6 +462,14 @@ describe('admin permissions', () => {
     expect(result.columns).toEqual(['title', 'createdAt']);
   });
 
+  it('does not send the values of hidden columns to the preview', async () => {
+    const strapi = makeStrapi(fakePlugin({ allowFields: ['title'] }));
+
+    const result = await service({ strapi }).getTableData(fakeCtx({ uid: permUid }));
+
+    expect(result.data).toEqual([{ title: 'Hi' }]);
+  });
+
   it('keeps createdAt for a role with field restrictions', async () => {
     const strapi = makeStrapi(
       fakePlugin({

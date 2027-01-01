@@ -18,6 +18,7 @@ import {
   sanitizeRows,
   permittedColumns,
   unreadableRelationColumns,
+  excludedRelationColumns,
   isApplicationError,
   orderColumns,
   toCSVRow,
@@ -45,10 +46,13 @@ const exportableColumns = async (
     config[uid],
     ignore
   );
+  const excluded = excludedRelationColumns(strapi, uid, config[uid], ignore, excludePrivateFields);
 
   return permittedColumns(
     checker,
-    expectedColumns(config[uid], ignore).filter((column) => !unreadable.has(column)),
+    expectedColumns(config[uid], ignore).filter(
+      (column) => !unreadable.has(column) && !excluded.has(column)
+    ),
     strapi.contentTypes[uid].attributes,
     excludePrivateFields
   );
@@ -159,9 +163,13 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         locale,
       });
 
+      const columns = await exportableColumns(strapi, ctx, uid, permissionChecker);
+
       return {
-        columns: await exportableColumns(strapi, ctx, uid, permissionChecker),
-        data,
+        columns,
+        data: data.map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([column]) => columns.includes(column)))
+        ),
         count,
       };
     } catch (error) {
