@@ -202,6 +202,8 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
 
         yield toCSVRow(header, csvOptions) + CSV_LINE_BREAK;
 
+        let remaining = maxRows ?? Infinity;
+
         for await (const page of batched(fetchPage, { batchSize, maxRows })) {
           const restructured = await restructureData(
             await sanitizeRows(permissionChecker, page),
@@ -217,6 +219,10 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
           );
 
           for (const row of restructured) {
+            if (remaining-- <= 0) {
+              return;
+            }
+
             yield toCSVRow(
               columns.map((column) => row[column]),
               csvOptions

@@ -19,6 +19,7 @@ A highly configurable Strapi plugin that allows you to export your content types
 - **Easy CSV Export**: Export your Strapi collections to CSV format
 - **Interactive Table Preview**: View your data before export in the Admin Panel
 - **Flexible Configuration**: Configure which content types, collumns & relations are available for export
+- **Repeatable Components**: Export component fields and their relations, optionally with one row per entry
 - **Default Column Order**: Define the initial order of columns, relations & custom columns in the config
 - **Drag & Drop Column Reordering**: Reorder columns for both table display and CSV output in the Admin Panel
 - **i18n Support**: Export your content types based on your configured locales
@@ -73,7 +74,7 @@ module.exports = (): CSVExporterPlugin => ({
       // Columns to export
       columns: ['title', 'createdAt'],
 
-      // Relations as column (optional)
+      // Relations & components as column (optional)
       // A single configured column is exported under the relation's own name (e.g. "author").
       // Configuring multiple columns splits them into one cell per column (e.g. "author:name", "author:id").
       // Multiple related records are combined into comma-separated lists (e.g. "author:name": "John, Jane", "author:id": "1, 2").
@@ -85,6 +86,10 @@ module.exports = (): CSVExporterPlugin => ({
           column: ['name', 'id'],
         }
       },
+
+      // Write one row per entry of a repeatable component or to-many relation instead of joining them (optional).
+      // See "One row per entry" below
+      expand: undefined, // default, e.g. 'author'
 
       // Default column order (optional). Accepts columns, relations and custom columns by the name they are exported under.
       // A relation with multiple columns can be placed as a whole ("author") or per column ("author:name").
@@ -142,6 +147,35 @@ module.exports = (): CSVExporterPlugin => ({
 
 5. **Add Permission** Enable your users to use the plugin in the permissions settings
 
+### One row per entry
+
+Repeatable components and to-many relations are joined into one cell by default. Set `expand` to write a row for each of its entries instead:
+
+```javascript
+'api::crime.crime': {
+  columns: ['identifier', 'date'],
+  relation: {
+    victims: {
+      column: ['name', 'age'],
+      relation: {
+        weapon: {
+          column: ['name'],
+        },
+      },
+    },
+  },
+  expand: 'victims',
+},
+```
+
+| Identifier | Date       | Victims:name | Victims:age | Weapon |
+| ---------- | ---------- | ------------ | ----------- | ------ |
+| 001        | 03.08.2026 | victim-a     | 31          | knife  |
+| 001        | 03.08.2026 | victim-b     | 44          | fists  |
+
+- Without any entries, one row with empty cells is written
+- Custom columns are called once per row, with `item.victims` as the single entry, or `null` if there is none
+
 ## 🔒 Permissions
 
 For a user to export a collection set up the following permissions:
@@ -151,45 +185,16 @@ For a user to export a collection set up the following permissions:
 
 ## 🖥️ Usage
 
-### Accessing the Plugin
+1. Open **CSV Exporter** in the sidebar
+2. Select a collection type and, if it is localized, a locale
+3. Adjust the columns. The preview and the CSV both follow your changes:
+   - Drag a column to reorder it
+   - Click ✕ to remove it
+   - After removing columns, **Reset All Columns** restores the default set and order
+4. Click **Download** to export all entries (up to `maxRows`, if set)
 
-1. Navigate to **CSV Exporter** in your side bar panel
-2. The plugin interface will load with your configured content types in the dropdown
-
-### Using the Interface
-
-#### 1. Select Content Type
-
-- Use the dropdown to select which content type to export
-- The table shows a preview of your data
-
-#### 2. Manage Columns
-
-**Reorder Columns:**
-
-- Drag and drop column items to reorder them
-- The table and CSV export will use this new order
-
-**Delete Columns:**
-
-- Click the ❌ button on any column to remove it
-- Deleted columns won't appear in the table or CSV export
-
-#### 3. Download CSV
-
-- Click the "Download" button to generate and download your CSV
-- Format: `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`
+The file is named `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`, e.g. `article-export-03_08_2026_14_30.csv`.
 
 ## 📄 License
 
 This project is licensed under the MIT License — see the [LICENSE](LICENSE.md) file for details.
-
-If you find this plugin helpful, please consider:
-
----
-
-- ⭐ **Starring** the repository
-- 🐛 **Reporting** bugs and issues
-- 🤝 **Contributing** to the project
-- 💡 **Suggesting** new features
-- 📣 **Sharing** with others who might benefit

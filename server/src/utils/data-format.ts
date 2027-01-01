@@ -16,6 +16,7 @@ export interface ContentTypeConfig {
   relation?: {
     [key: string]: RelationConfig;
   };
+  expand?: string;
   order?: string[];
   dropdownLabel?: string;
   filter?: Record<string, any>;
@@ -151,23 +152,63 @@ export const expectedColumns = (config: ContentTypeConfig, ignore: string[] = []
   return [...new Set([...ordered.filter((column) => columns.includes(column)), ...columns])];
 };
 
+interface FormatOptions {
+  dateFormat?: string;
+  dateOnlyFormat?: string;
+  timeFormat?: string;
+  timeZone?: string;
+  ignore?: string[];
+}
+
+const formatValue = (value: any, options: FormatOptions): any => {
+  if (isISODateString(value)) {
+    return format(
+      new TZDate(value, options.timeZone ?? '+00:00'),
+      options.dateFormat ?? 'dd.MM.yyyy HH:mm'
+    );
+  }
+
+  if (isISODateOnlyString(value)) {
+    return format(parseISO(value), options.dateOnlyFormat ?? 'dd.MM.yyyy');
+  }
+
+  if (isISOTimeOnlyString(value)) {
+    return format(parseISO(`1970-01-01T${value}`), options.timeFormat ?? 'HH:mm');
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(
+      (e) => typeof e === 'string' || typeof e === 'number' || typeof e === 'boolean'
+    )
+      ? value.join(', ')
+      : JSON.stringify(value);
+  }
+
+  return isPlainObject(value) ? JSON.stringify(value) : value;
+};
+
+const expandRows = (rows: Record<string, any>[], key?: string): Record<string, any>[] =>
+  rows.flatMap((row) => {
+    const entries = row[key];
+
+    if (!Array.isArray(entries)) {
+      return [row];
+    }
+
+    return (entries.length > 0 ? entries : [null]).map((entry) => ({ ...row, [key]: entry }));
+  });
+
 export const restructureData = async (
   data: any,
   config: ContentTypeConfig,
   uid: UID.ContentType,
-  options: {
-    dateFormat?: string;
-    dateOnlyFormat?: string;
-    timeFormat?: string;
-    timeZone?: string;
-    ignore?: string[];
-  }
+  options: FormatOptions
 ): Promise<Record<string, string>[]> => {
   const relationNames = new Map(
     relationCells(config, options.ignore).map(({ path, name }) => [path, name])
   );
 
-  return data.map((item: Record<string, any>) => {
+  return expandRows(data, config.expand).map((item) => {
     const restructuredItem = {};
 
     // Process regular columns
@@ -176,33 +217,7 @@ export const restructureData = async (
 
     for (const key of config.columns.filter((c) => !ignore.includes(c))) {
       if (key in item) {
-        if (isISODateString(item[key])) {
-          restructuredItem[key] = format(
-            new TZDate(item[key], options.timeZone ?? '+00:00'),
-            options.dateFormat ?? 'dd.MM.yyyy HH:mm'
-          );
-        } else if (isISODateOnlyString(item[key])) {
-          restructuredItem[key] = format(
-            parseISO(item[key]),
-            options.dateOnlyFormat ?? 'dd.MM.yyyy'
-          );
-        } else if (isISOTimeOnlyString(item[key])) {
-          restructuredItem[key] = format(
-            parseISO(`1970-01-01T${item[key]}`),
-            options.timeFormat ?? 'HH:mm'
-          );
-        } else if (Array.isArray(item[key])) {
-          const entries = item[key];
-          restructuredItem[key] = entries.every(
-            (e) => typeof e === 'string' || typeof e === 'number' || typeof e === 'boolean'
-          )
-            ? entries.join(', ')
-            : JSON.stringify(entries);
-        } else if (isPlainObject(item[key])) {
-          restructuredItem[key] = JSON.stringify(item[key]);
-        } else {
-          restructuredItem[key] = item[key];
-        }
+        restructuredItem[key] = formatValue(item[key], options);
       }
     }
 
@@ -214,7 +229,8 @@ export const restructureData = async (
           relationConfig,
           restructuredItem,
           relationKey,
-          relationNames
+          relationNames,
+          options
         );
       }
     }
@@ -233,7 +249,8 @@ const parseNestedRelations = (
   relationConfig: RelationConfig,
   result: Record<string, any>,
   path: string,
-  relationNames: Map<string, string>
+  relationNames: Map<string, string>,
+  options: FormatOptions
 ) => {
   if (!item || typeof item !== 'object') {
     return;
@@ -252,7 +269,7 @@ const parseNestedRelations = (
     // including duplicates, falsy values, and blanks for missing fields or relations.
     const rows: Record<string, any>[] = item.map((arrayItem) => {
       const row: Record<string, any> = {};
-      parseNestedRelations(arrayItem, relationConfig, row, path, relationNames);
+      parseNestedRelations(arrayItem, relationConfig, row, path, relationNames, options);
       return row;
     });
     const keys = new Set([
@@ -271,7 +288,7 @@ const parseNestedRelations = (
   // Get each configured column's value
   for (const column of columns) {
     if (column in item) {
-      result[cellName(name, column, columns)] = item[column];
+      result[cellName(name, column, columns)] = formatValue(item[column], options);
     }
   }
 
@@ -284,7 +301,8 @@ const parseNestedRelations = (
           nestedConfig,
           result,
           `${path}:${nestedKey}`,
-          relationNames
+          relationNames,
+          options
         );
       }
     }

@@ -98,6 +98,23 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
       );
     }
 
+    const { expand } = contentTypeConfig;
+    if (expand) {
+      const attribute = contentType.attributes?.[expand] as any;
+      const isList =
+        attribute?.repeatable || attribute?.multiple || /Many$/.test(attribute?.relation ?? '');
+
+      if (!contentTypeConfig.relation?.[expand]) {
+        strapi.log.warn(
+          `[csv-exporter] "${uid}" expands "${expand}", which is not configured under "relation".`
+        );
+      } else if (attribute && !isList) {
+        strapi.log.warn(
+          `[csv-exporter] "${uid}.${expand}" holds a single entry, "expand" has no effect.`
+        );
+      }
+    }
+
     for (const relationKey of Object.keys(contentTypeConfig.relation ?? {})) {
       const attribute = contentType.attributes?.[relationKey];
 

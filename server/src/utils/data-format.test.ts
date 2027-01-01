@@ -209,6 +209,101 @@ describe('relations sharing a name', () => {
   });
 });
 
+describe('expand', () => {
+  const config = {
+    columns: ['identifier'],
+    relation: {
+      victims: { column: ['name', 'age'], relation: { weapon: { column: ['name'] } } },
+      tags: { column: ['name'] },
+    },
+    customColumns: { label: { column: (item: any) => `victim ${item.victims?.name ?? '-'}` } },
+    expand: 'victims',
+  };
+
+  it('writes one row per entry and repeats everything else', async () => {
+    const rows = await restructureData(
+      [
+        {
+          identifier: '001',
+          tags: [{ name: 'x' }, { name: 'y' }],
+          victims: [
+            { name: 'victim-a', age: 31, weapon: { name: 'knife' } },
+            { name: 'victim-b', age: 44, weapon: null },
+          ],
+        },
+      ],
+      config,
+      uid,
+      {}
+    );
+
+    expect(rows).toEqual([
+      {
+        identifier: '001',
+        tags: 'x, y',
+        'victims:name': 'victim-a',
+        'victims:age': 31,
+        weapon: 'knife',
+        label: 'victim victim-a',
+      },
+      {
+        identifier: '001',
+        tags: 'x, y',
+        'victims:name': 'victim-b',
+        'victims:age': 44,
+        label: 'victim victim-b',
+      },
+    ]);
+  });
+
+  it('keeps one row when there is nothing to expand', async () => {
+    const rows = await restructureData(
+      [{ identifier: '002', victims: [] }, { identifier: '003' }],
+      config,
+      uid,
+      {}
+    );
+
+    expect(rows).toEqual([
+      { identifier: '002', label: 'victim -' },
+      { identifier: '003', label: 'victim -' },
+    ]);
+  });
+});
+
+describe('relation value formatting', () => {
+  it('formats relation columns like regular columns', async () => {
+    const config = {
+      columns: [],
+      relation: {
+        victims: {
+          column: ['born', 'foundAt', 'meta'],
+          relation: { weapon: { column: ['seizedOn'] } },
+        },
+      },
+    };
+    const victim = {
+      born: '1990-01-02',
+      foundAt: '2026-08-03T10:00:00.000Z',
+      meta: { a: 1 },
+      weapon: { seizedOn: '2026-08-04' },
+    };
+    const rows = await restructureData(
+      [{ victims: [victim, { ...victim, born: null }] }],
+      config,
+      uid,
+      { timeZone: 'Europe/Berlin' }
+    );
+
+    expect(rows[0]).toEqual({
+      'victims:born': '02.01.1990, ',
+      'victims:foundAt': '03.08.2026 12:00, 03.08.2026 12:00',
+      'victims:meta': '{"a":1}, {"a":1}',
+      weapon: '04.08.2026, 04.08.2026',
+    });
+  });
+});
+
 describe('relation with multiple configured columns', () => {
   it('splits every configured column into its own cell, not just the first', async () => {
     const config = {
