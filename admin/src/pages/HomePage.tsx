@@ -309,7 +309,7 @@ const HomePage = () => {
             </Button>
             {sortedColumns.length > 0 && (
               <Typography variant="omega" textColor="neutral600">
-                {totalRows === 1 ? '1 row' : `${totalRows.toLocaleString()} rows`} ·{' '}
+                {totalRows === 1 ? '1 entry' : `${totalRows.toLocaleString()} entries`} ·{' '}
                 {sortedColumns.length === 1 ? '1 column' : `${sortedColumns.length} columns`}
               </Typography>
             )}

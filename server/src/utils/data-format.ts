@@ -16,6 +16,7 @@ export interface ContentTypeConfig {
   relation?: {
     [key: string]: RelationConfig;
   };
+  expand?: string;
   order?: string[];
   dropdownLabel?: string;
   filter?: Record<string, any>;
@@ -186,6 +187,17 @@ const formatValue = (value: any, options: FormatOptions): any => {
   return isPlainObject(value) ? JSON.stringify(value) : value;
 };
 
+const expandRows = (rows: Record<string, any>[], key?: string): Record<string, any>[] =>
+  rows.flatMap((row) => {
+    const entries = row[key];
+
+    if (!Array.isArray(entries)) {
+      return [row];
+    }
+
+    return (entries.length > 0 ? entries : [null]).map((entry) => ({ ...row, [key]: entry }));
+  });
+
 export const restructureData = async (
   data: any,
   config: ContentTypeConfig,
@@ -196,7 +208,7 @@ export const restructureData = async (
     relationCells(config, options.ignore).map(({ path, name }) => [path, name])
   );
 
-  return data.map((item: Record<string, any>) => {
+  return expandRows(data, config.expand).map((item) => {
     const restructuredItem = {};
 
     // Process regular columns

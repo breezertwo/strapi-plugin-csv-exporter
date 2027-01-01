@@ -83,6 +83,7 @@ describe('validatePluginConfig', () => {
             'api::article.article': {
               columns: ['title', 'createdAt', 'id', 'documentId'],
               relation: { author: { column: ['name'] }, gallery: { column: ['name'] } },
+              expand: 'gallery',
             },
           },
         },
@@ -151,6 +152,29 @@ describe('validatePluginConfig', () => {
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('not exported: nope.'));
+  });
+
+  it.each([
+    ['victims', 'not configured under "relation"'],
+    ['author', 'holds a single entry'],
+  ])('reports that "%s" cannot be expanded', (expand, message) => {
+    validatePluginConfig(
+      fakeStrapi(
+        {
+          config: {
+            'api::article.article': {
+              columns: ['title'],
+              relation: { author: { column: ['name'] } },
+              expand,
+            },
+          },
+        },
+        { 'api::article.article': article }
+      )
+    );
+
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining(message));
   });
 
   it('warns when a single type is configured', () => {

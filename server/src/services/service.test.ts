@@ -535,7 +535,10 @@ describe('streamed export', () => {
   const streamUid = 'api::article.article';
 
   const spyStrapi = (total: number, pluginConfig: Record<string, unknown> = {}) => {
-    const rows = Array.from({ length: total }, (_, i) => ({ title: `row${i}` }));
+    const rows = Array.from({ length: total }, (_, i) => ({
+      title: `row${i}`,
+      tags: [{ name: 'a' }, { name: 'b' }],
+    }));
     const calls: { limit: number; start: number }[] = [];
 
     const strapi = {
@@ -591,6 +594,30 @@ describe('streamed export', () => {
     const csv = await readCsv(await download(strapi));
 
     expect(csv.trim().split('\r\n')).toHaveLength(26);
+  });
+
+  it('counts expanded rows against maxRows across batches', async () => {
+    const { strapi } = spyStrapi(10, {
+      batchSize: 2,
+      maxRows: 5,
+      config: {
+        [streamUid]: {
+          columns: ['title'],
+          relation: { tags: { column: ['name'] } },
+          expand: 'tags',
+        },
+      },
+    });
+
+    const csv = await readCsv(await service({ strapi }).downloadCSV(fakeCtx({ uid: streamUid })));
+
+    expect(csv.trim().split('\r\n').slice(1)).toEqual([
+      'row0,a',
+      'row0,b',
+      'row1,a',
+      'row1,b',
+      'row2,a',
+    ]);
   });
 
   it('still emits a header when the collection is empty', async () => {
