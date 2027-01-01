@@ -176,6 +176,23 @@ Repeatable components and to-many relations are joined into one cell by default.
 - Without any entries, one row with empty cells is written
 - Custom columns are called once per row, with `item.victims` as the single entry, or `null` if there is none
 
+### Several exports per content type
+
+The key of an entry is its content type by default. To offer another export of the same type, add an entry under a name of your choice and set its `uid`:
+
+```javascript
+config: {
+  'api::article.article': {
+    columns: ['title', 'createdAt'],
+  },
+  'articles-seo': {
+    uid: 'api::article.article',
+    dropdownLabel: 'Articles (SEO)', // defaults to the name, here "articles-seo"
+    columns: ['title', 'slug'],
+  },
+},
+```
+
 ## 🔒 Permissions
 
 For a user to export a collection set up the following permissions:
@@ -193,7 +210,7 @@ For a user to export a collection set up the following permissions:
    - After removing columns, **Reset All Columns** restores the default set and order
 4. Click **Download** to export all entries (up to `maxRows`, if set)
 
-The file is named `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`, e.g. `article-export-03_08_2026_14_30.csv`.
+The file is named `{content-type}-export-{dd_MM_yyyy_HH_mm}.csv`, e.g. `article-export-03_08_2026_14_30.csv`. Exports with their own name use their label instead, e.g. `articles-seo-export-03_08_2026_14_30.csv`.
 
 ## 📄 License
 

@@ -1,26 +1,30 @@
 import { errors } from '@strapi/utils';
-import type { Core, UID } from '@strapi/strapi';
+import type { Core } from '@strapi/strapi';
 
-import type { ResolvedCSVExporterConfig } from './config';
+import type { ExportDefinition } from './exports';
 
-export const assertExportableUid = (
-  uid: UID.ContentType | undefined,
-  config: ResolvedCSVExporterConfig['config'],
+export const findExport = (
+  id: unknown,
+  exports: Map<string, ExportDefinition>,
   contentTypes: Core.Strapi['contentTypes']
-): void => {
-  if (!uid) {
-    throw new errors.ValidationError('Missing required query parameter "uid".');
+): ExportDefinition => {
+  if (!id) {
+    throw new errors.ValidationError('Missing required query parameter "id".');
   }
 
-  if (!config[uid]) {
+  const definition = exports.get(id as string);
+
+  if (!definition) {
     throw new errors.ValidationError(
-      `Content type "${uid}" is not configured for export. Add it to config/csv-exporter.ts.`
+      `"${id}" is not configured for export. Add it to config/csv-exporter.ts.`
     );
   }
 
-  if (!contentTypes[uid]) {
-    throw new errors.ValidationError(`Content type "${uid}" does not exist.`);
+  if (!contentTypes[definition.uid]) {
+    throw new errors.ValidationError(`Content type "${definition.uid}" does not exist.`);
   }
+
+  return definition;
 };
 
 export const isApplicationError = (error: unknown): boolean =>

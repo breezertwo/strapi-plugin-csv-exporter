@@ -1,48 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { errors } from '@strapi/utils';
-import type { UID } from '@strapi/strapi';
 
-import { assertExportableUid, isApplicationError } from './errors';
+import { findExport, isApplicationError } from './errors';
+import { resolveExports } from './exports';
 
-const uid = 'api::article.article' as UID.ContentType;
-const config = { [uid]: { columns: ['title'] } } as any;
+const uid = 'api::article.article';
+const exports = resolveExports({
+  [uid]: { columns: ['title'] },
+  'articles-full': { uid, columns: ['title'] },
+});
 const contentTypes = { [uid]: { kind: 'collectionType', attributes: {} } } as any;
 
-describe('assertExportableUid', () => {
-  it('passes for a configured, existing content type', () => {
-    expect(() => assertExportableUid(uid, config, contentTypes)).not.toThrow();
+describe('findExport', () => {
+  it.each([[uid], ['articles-full']])('finds %s', (id) => {
+    expect(findExport(id, exports, contentTypes)).toMatchObject({ id, uid });
   });
 
-  it.each([[undefined], ['' as UID.ContentType]])('rejects a missing uid (%p)', (value) => {
-    expect(() => assertExportableUid(value as undefined, config, contentTypes)).toThrow(
-      /Missing required query parameter/
-    );
-  });
+  it.each([
+    [undefined, /Missing required query parameter/],
+    ['', /Missing required query parameter/],
+    ['api::secret.secret', /"api::secret\.secret" is not configured for export/],
+    ['constructor', /is not configured for export/],
+  ])('rejects %p with an error Strapi maps to a 400', (id, message) => {
+    const find = () => findExport(id, exports, contentTypes);
 
-  it('rejects a content type that is not configured', () => {
-    expect(() =>
-      assertExportableUid('api::secret.secret' as UID.ContentType, config, contentTypes)
-    ).toThrow(/is not configured for export/);
+    expect(find).toThrow(message);
+    expect(find).toThrow(errors.ValidationError);
   });
 
   it('rejects a configured content type that does not exist', () => {
-    expect(() => assertExportableUid(uid, config, {} as any)).toThrow(/does not exist/);
-  });
-
-  it('names the offending uid in the message', () => {
-    expect(() =>
-      assertExportableUid('api::secret.secret' as UID.ContentType, config, contentTypes)
-    ).toThrow(/api::secret\.secret/);
-  });
-
-  it('throws errors Strapi maps to a 400', () => {
-    try {
-      assertExportableUid(undefined, config, contentTypes);
-      expect.unreachable('should have thrown');
-    } catch (error) {
-      expect(error).toBeInstanceOf(errors.ValidationError);
-      expect(error).toBeInstanceOf(errors.ApplicationError);
-    }
+    expect(() => findExport('articles-full', exports, {} as any)).toThrow(
+      /"api::article\.article" does not exist/
+    );
   });
 });
 

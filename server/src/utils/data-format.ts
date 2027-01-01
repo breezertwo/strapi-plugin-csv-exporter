@@ -12,6 +12,7 @@ export interface RelationConfig {
 }
 
 export interface ContentTypeConfig {
+  uid?: UID.ContentType;
   columns: string[];
   relation?: {
     [key: string]: RelationConfig;
@@ -28,10 +29,6 @@ export interface ContentTypeConfig {
   };
 }
 
-type AtLeastOne<T> = {
-  [K in keyof T]: Pick<T, K> & Partial<T>;
-}[keyof T];
-
 export interface CSVExporterPlugin {
   dateFormat?: string;
   dateOnlyFormat?: string;
@@ -43,7 +40,7 @@ export interface CSVExporterPlugin {
   bom?: boolean;
   batchSize?: number;
   maxRows?: number;
-  config: AtLeastOne<Record<UID.ContentType, ContentTypeConfig>>;
+  config: { [uid in UID.ContentType]?: ContentTypeConfig } & { [id: string]: ContentTypeConfig };
 }
 
 const processRelations = (relations: { [key: string]: RelationConfig }): Record<string, any> => {

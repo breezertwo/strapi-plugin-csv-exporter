@@ -16,12 +16,16 @@ import { ColumnSorter } from '../components/ColumnSorter';
 type DropDownValue = {
   label: string;
   value: string;
-  localized?: boolean;
 };
+
+interface ExportOption extends DropDownValue {
+  localized?: boolean;
+  fileName: string;
+}
 
 interface DropDownValues {
   locales: DropDownValue[];
-  contentTypes: DropDownValue[];
+  contentTypes: ExportOption[];
 }
 
 interface DropDownValuesResponse extends DropDownValues {
@@ -53,9 +57,8 @@ const HomePage = () => {
 
   const [loading, setLoading] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const showLocales =
-    dropDownData.locales.length > 0 &&
-    Boolean(dropDownData.contentTypes.find((type) => type.value === selectedValue)?.localized);
+  const selectedExport = dropDownData.contentTypes.find((type) => type.value === selectedValue);
+  const showLocales = dropDownData.locales.length > 0 && Boolean(selectedExport?.localized);
   const [totalRows, setTotalRows] = useState(0);
   const [perPage, setPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -126,15 +129,15 @@ const HomePage = () => {
       const { data: blob } = await get('/csv-exporter/download', {
         responseType: 'blob',
         params: {
-          uid: selectedValue,
+          id: encodeURIComponent(selectedValue),
           locale: selectedLocale,
-          timezone: timeZone,
-          sortOrder: sortedColumns,
+          timezone: encodeURIComponent(timeZone),
+          sortOrder: sortedColumns.map(encodeURIComponent),
         },
       });
 
       const formattedDate = format(new Date(), 'dd_MM_yyyy_HH_mm');
-      const downloadFileName = `${selectedValue?.split('.')[1]}-export-${formattedDate}.csv`;
+      const downloadFileName = `${selectedExport?.fileName}-export-${formattedDate}.csv`;
       setFileName(downloadFileName);
 
       const href = window.URL.createObjectURL(blob);
@@ -176,7 +179,7 @@ const HomePage = () => {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
         const { data: table } = await get<TableDataResponse>(
-          `/csv-exporter/tabledata?uid=${value}&limit=${limit}&offset=${offset}&locale=${locale || selectedLocale}&timezone=${timeZone}`
+          `/csv-exporter/tabledata?id=${encodeURIComponent(value)}&limit=${limit}&offset=${offset}&locale=${locale || selectedLocale}&timezone=${encodeURIComponent(timeZone)}`
         );
 
         if (table.columns) {

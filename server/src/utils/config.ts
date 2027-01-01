@@ -55,7 +55,8 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
     return;
   }
 
-  for (const [uid, contentTypeConfig] of entries) {
+  for (const [id, contentTypeConfig] of entries) {
+    const uid = contentTypeConfig?.uid ?? id;
     const contentType = strapi.contentTypes[uid];
 
     if (!contentType) {
@@ -70,7 +71,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
     }
 
     if (!Array.isArray(contentTypeConfig?.columns) || contentTypeConfig.columns.length === 0) {
-      strapi.log.error(`[csv-exporter] "${uid}" has no "columns" - nothing would be exported.`);
+      strapi.log.error(`[csv-exporter] "${id}" has no "columns" - nothing would be exported.`);
       continue;
     }
 
@@ -79,7 +80,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
     const unknownColumns = contentTypeConfig.columns.filter((column) => !known.includes(column));
     if (unknownColumns.length > 0) {
       strapi.log.warn(
-        `[csv-exporter] "${uid}" lists unknown column(s): ${unknownColumns.join(', ')}.`
+        `[csv-exporter] "${id}" lists unknown column(s): ${unknownColumns.join(', ')}.`
       );
     }
 
@@ -93,7 +94,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
     );
     if (unknownOrder.length > 0) {
       strapi.log.warn(
-        `[csv-exporter] "${uid}" orders column(s) that are not exported: ${unknownOrder.join(', ')}. ` +
+        `[csv-exporter] "${id}" orders column(s) that are not exported: ${unknownOrder.join(', ')}. ` +
           `Available: ${[...new Set(orderable)].join(', ')}.`
       );
     }
@@ -106,7 +107,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
 
       if (!contentTypeConfig.relation?.[expand]) {
         strapi.log.warn(
-          `[csv-exporter] "${uid}" expands "${expand}", which is not configured under "relation".`
+          `[csv-exporter] "${id}" expands "${expand}", which is not configured under "relation".`
         );
       } else if (attribute && !isList) {
         strapi.log.warn(
@@ -120,7 +121,7 @@ export const validatePluginConfig = (strapi: Core.Strapi): void => {
 
       if (!attribute) {
         strapi.log.warn(
-          `[csv-exporter] "${uid}" declares a relation on unknown field "${relationKey}".`
+          `[csv-exporter] "${id}" declares a relation on unknown field "${relationKey}".`
         );
       } else if (!['relation', 'component', 'media'].includes(attribute.type)) {
         strapi.log.warn(
