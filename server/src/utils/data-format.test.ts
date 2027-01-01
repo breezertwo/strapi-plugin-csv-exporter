@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UID } from '@strapi/strapi';
 
 import { expectedColumns, restructureData } from './data-format';
@@ -28,6 +28,29 @@ describe('restructureData', () => {
     });
 
     expect(result).toEqual([{ title: 'Hello', secret: 'shhh' }]);
+  });
+});
+
+describe('custom columns', () => {
+  it('leaves the cell empty and reports the error when a column throws', async () => {
+    const onCustomColumnError = vi.fn();
+    const config = {
+      columns: ['title'],
+      customColumns: { byline: { column: (item: any) => item.author.name.toUpperCase() } },
+    };
+
+    const rows = await restructureData(
+      [
+        { title: 'A', author: { id: 1 } },
+        { title: 'B', author: { id: 2, name: 'Bob' } },
+      ],
+      config,
+      uid,
+      { onCustomColumnError }
+    );
+
+    expect(rows).toEqual([{ title: 'A' }, { title: 'B', byline: 'BOB' }]);
+    expect(onCustomColumnError).toHaveBeenCalledExactlyOnceWith('byline', expect.any(TypeError));
   });
 });
 

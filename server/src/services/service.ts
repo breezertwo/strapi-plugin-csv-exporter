@@ -17,6 +17,7 @@ import {
   scopeQueryToPermissions,
   sanitizeRows,
   permittedColumns,
+  unreadableRelationColumns,
   isApplicationError,
   orderColumns,
   toCSVRow,
@@ -26,7 +27,45 @@ import {
   CSV_LINE_BREAK,
   CSV_CONTENT_TYPE,
   UTF8_BOM,
+  type PermissionChecker,
 } from '../utils';
+
+const exportableColumns = async (
+  strapi: Core.Strapi,
+  ctx: Context,
+  uid: UID.ContentType,
+  checker: PermissionChecker
+): Promise<string[]> => {
+  const { config, ignore, excludePrivateFields } = getPluginConfig(strapi);
+  const unreadable = await unreadableRelationColumns(
+    strapi,
+    ctx,
+    uid,
+    checker,
+    config[uid],
+    ignore
+  );
+
+  return permittedColumns(
+    checker,
+    expectedColumns(config[uid], ignore).filter((column) => !unreadable.has(column)),
+    strapi.contentTypes[uid].attributes,
+    excludePrivateFields
+  );
+};
+
+const warnOncePerCustomColumn = (strapi: Core.Strapi, uid: UID.ContentType) => {
+  const warned = new Set<string>();
+
+  return (column: string, error: unknown) => {
+    if (warned.has(column)) return;
+
+    warned.add(column);
+    strapi.log.warn(
+      `[csv-exporter] Custom column "${column}" of "${uid}" failed, affected cells are left empty: ${error}`
+    );
+  };
+};
 
 const service = ({ strapi }: { strapi: Core.Strapi }) => ({
   async getDropdownValues(ctx: Context) {
@@ -70,7 +109,6 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         timeFormat,
         timeZone: configTimeZone,
         ignore,
-        excludePrivateFields,
       } = getPluginConfig(strapi);
 
       const uid = ctx.query.uid as UID.ContentType;
@@ -111,6 +149,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
           timeFormat,
           timeZone: configTimeZone ?? timeZone,
           ignore,
+          onCustomColumnError: warnOncePerCustomColumn(strapi, uid),
         }
       );
 
@@ -121,12 +160,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
       });
 
       return {
-        columns: await permittedColumns(
-          permissionChecker,
-          expectedColumns(config[uid], ignore),
-          strapi.contentTypes[uid].attributes,
-          excludePrivateFields
-        ),
+        columns: await exportableColumns(strapi, ctx, uid, permissionChecker),
         data,
         count,
       };
@@ -146,7 +180,6 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         timeFormat,
         timeZone: configTimeZone,
         ignore,
-        excludePrivateFields,
         escapeFormulas,
         bom,
         batchSize,
@@ -174,17 +207,13 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         await restructureObject(config[uid], validatedFilters)
       );
       const csvOptions = { escapeFormulas };
+      const onCustomColumnError = warnOncePerCustomColumn(strapi, uid);
 
       const fetchPage = (limit: number, start: number) =>
         strapi.documents(uid).findMany({ ...query, locale, limit, start });
 
       const columns = orderColumns(
-        await permittedColumns(
-          permissionChecker,
-          expectedColumns(config[uid], ignore),
-          strapi.contentTypes[uid].attributes,
-          excludePrivateFields
-        ),
+        await exportableColumns(strapi, ctx, uid, permissionChecker),
         sortOrder
       );
 
@@ -215,6 +244,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
               timeFormat,
               ignore,
               timeZone: configTimeZone ?? timeZone,
+              onCustomColumnError,
             }
           );
 

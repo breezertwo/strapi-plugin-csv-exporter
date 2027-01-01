@@ -90,6 +90,7 @@ export const restructureObject = async (
 interface RelationCells {
   path: string;
   name: string;
+  columns: string[];
   cells: string[];
 }
 
@@ -128,7 +129,7 @@ export const relationCells = (
   return relations.map(({ path, key, columns }) => {
     const name = names.indexOf(key) === names.lastIndexOf(key) ? key : path;
 
-    return { path, name, cells: cellNames(name, columns) };
+    return { path, name, columns, cells: cellNames(name, columns) };
   });
 };
 
@@ -158,6 +159,7 @@ interface FormatOptions {
   timeFormat?: string;
   timeZone?: string;
   ignore?: string[];
+  onCustomColumnError?: (column: string, error: unknown) => void;
 }
 
 const formatValue = (value: any, options: FormatOptions): any => {
@@ -237,7 +239,11 @@ export const restructureData = async (
 
     // Process custom columns
     for (const key in config.customColumns || {}) {
-      restructuredItem[key] = config.customColumns[key].column(item, uid);
+      try {
+        restructuredItem[key] = config.customColumns[key].column(item, uid);
+      } catch (error) {
+        options.onCustomColumnError?.(key, error);
+      }
     }
 
     return restructuredItem;
