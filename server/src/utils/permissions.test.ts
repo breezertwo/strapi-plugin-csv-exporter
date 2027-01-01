@@ -6,6 +6,7 @@ import {
   permittedColumns,
   sanitizeRows,
   scopeQueryToPermissions,
+  unreadableRelationColumns,
   type PermissionChecker,
 } from "./permissions";
 
@@ -159,5 +160,73 @@ describe("permittedColumns", () => {
       "title",
       "email",
     ]);
+  });
+});
+
+describe("unreadableRelationColumns", () => {
+  const relation = (target: string) => ({ type: "relation", target });
+  const contentType = (uid: string, attributes: Record<string, any>) => ({
+    uid,
+    modelType: "contentType",
+    attributes,
+  });
+  const models: Record<string, any> = {
+    article: contentType("article", {
+      author: relation("author"),
+      category: relation("category"),
+      parts: { type: "component", component: "part" },
+    }),
+    author: contentType("author", { name: {}, email: {} }),
+    category: contentType("category", { name: {}, owner: relation("author") }),
+    part: { uid: "part", modelType: "component", attributes: { editor: relation("author") } },
+  };
+
+  const config = {
+    columns: ["title"],
+    relation: {
+      author: { column: ["id", "name", "email"] },
+      category: { column: ["name"], relation: { owner: { column: ["name"] } } },
+      parts: { column: ["label"], relation: { editor: { column: ["name"] } } },
+    },
+  };
+
+  const unreadable = async (authorFields: string[] | null, root: Partial<PermissionChecker>) => {
+    const create = ({ model }: { model: string }) =>
+      model === "author"
+        ? { ...checker(authorFields ?? []), cannot: { read: () => authorFields === null } }
+        : checker();
+    const strapi = {
+      contentTypes: models,
+      getModel: (uid: string) => models[uid],
+      plugin: () => ({ service: () => ({ create }) }),
+    } as unknown as Core.Strapi;
+    const ctx = { state: { userAbility: {} } } as unknown as Context;
+
+    return [
+      ...(await unreadableRelationColumns(
+        strapi,
+        ctx,
+        "article" as UID.ContentType,
+        { ...checker(), ...root },
+        config,
+      )),
+    ];
+  };
+
+  it("lists the cells of related types the role cannot read, at any depth", async () => {
+    await expect(unreadable(null, { readRules: {} })).resolves.toEqual([
+      "author:name",
+      "author:email",
+      "owner",
+      "editor",
+    ]);
+  });
+
+  it("follows the field permissions of the related type", async () => {
+    await expect(unreadable(["name"], { readRules: {} })).resolves.toEqual(["author:email"]);
+  });
+
+  it("keeps every column on Strapi versions that do not restrict related entries", async () => {
+    await expect(unreadable(null, {})).resolves.toEqual([]);
   });
 });

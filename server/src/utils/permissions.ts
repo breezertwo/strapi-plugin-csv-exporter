@@ -2,6 +2,8 @@ import { errors } from "@strapi/utils";
 import type { Core, UID } from "@strapi/strapi";
 import type { Context } from "koa";
 
+import { relationCells, type ContentTypeConfig } from "./data-format";
+
 export const permissions = [
   {
     section: "plugins",
@@ -16,9 +18,12 @@ export interface PermissionChecker {
   sanitizeOutput: (data: Record<string, any>) => Promise<Record<string, any>>;
   sanitizeQuery: (query: Record<string, any>) => Promise<Record<string, any>>;
   sanitizedQuery: { read: (query: Record<string, any>) => Promise<Record<string, any>> };
+  readRules?: unknown;
 }
 
 const READ_ACTION = "plugin::content-manager.explorer.read";
+
+const RELATED_ENTRY_BASE_FIELDS = ["id", "documentId", "locale", "publishedAt", "updatedAt"];
 
 const createChecker = (
   strapi: Core.Strapi,
@@ -163,6 +168,94 @@ export const sanitizeRows = async (
   rows: Record<string, any>[],
 ): Promise<Record<string, any>[]> => Promise.all(rows.map((row) => checker.sanitizeOutput(row)));
 
+const readableFields = async (
+  checker: PermissionChecker,
+  fields: string[],
+): Promise<Set<string>> => {
+  try {
+    const sanitized = await checker.sanitizeQuery({ fields });
+
+    return new Set(Array.isArray(sanitized?.fields) ? sanitized.fields : fields);
+  } catch {
+    return new Set(fields);
+  }
+};
+
+const isManagedContentType = (model: any): boolean =>
+  model?.modelType === "contentType" &&
+  (model.pluginOptions?.["content-manager"]?.visible ?? true) === true;
+
+const readableRelationFields = async (
+  strapi: Core.Strapi,
+  ctx: Context,
+  uid: UID.ContentType,
+  rootChecker: PermissionChecker,
+  path: string[],
+  columns: string[],
+): Promise<Set<string>> => {
+  let model: any = strapi.contentTypes[uid];
+  let checker: PermissionChecker | null = rootChecker;
+
+  for (const [index, key] of path.entries()) {
+    const attribute = model?.attributes?.[key];
+
+    if (checker && attribute?.type === "relation") {
+      const readable = await readableFields(checker, [key]);
+
+      if (!readable.has(key)) {
+        return new Set();
+      }
+    }
+
+    const target = attribute?.component ?? attribute?.target;
+    model = target ? strapi.getModel(target) : undefined;
+    checker = isManagedContentType(model) ? createChecker(strapi, ctx, model.uid) : null;
+
+    if (checker?.cannot.read()) {
+      return new Set(index === path.length - 1 ? RELATED_ENTRY_BASE_FIELDS : []);
+    }
+  }
+
+  return checker
+    ? new Set([...(await readableFields(checker, columns)), ...RELATED_ENTRY_BASE_FIELDS])
+    : new Set(columns);
+};
+
+export const unreadableRelationColumns = async (
+  strapi: Core.Strapi,
+  ctx: Context,
+  uid: UID.ContentType,
+  checker: PermissionChecker,
+  config: ContentTypeConfig,
+  ignore: string[] = [],
+): Promise<Set<string>> => {
+  const unreadable = new Set<string>();
+
+  // Before 5.68 Strapi does not apply the permissions of related content types
+  if (!checker.readRules) {
+    return unreadable;
+  }
+
+  for (const { path, columns, cells } of relationCells(config, ignore)) {
+    const readable = await readableRelationFields(
+      strapi,
+      ctx,
+      uid,
+      checker,
+      path.split(":"),
+      columns,
+    );
+
+    columns.forEach((column, index) => {
+      if (!readable.has(column)) {
+        unreadable.add(cells[index]);
+      }
+    });
+  }
+
+  return unreadable;
+};
+
 export const permittedColumns = async (
   checker: PermissionChecker,
   columns: string[],
@@ -181,14 +274,7 @@ export const permittedColumns = async (
     return candidates;
   }
 
-  let allowed: Set<string>;
-
-  try {
-    const sanitized = await checker.sanitizeQuery({ fields });
-    allowed = new Set(Array.isArray(sanitized?.fields) ? sanitized.fields : fields);
-  } catch {
-    allowed = new Set(fields);
-  }
+  const allowed = await readableFields(checker, fields);
 
   return candidates.filter((column) => !attributes[column] || allowed.has(column));
 };
