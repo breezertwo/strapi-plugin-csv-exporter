@@ -43,7 +43,7 @@ npm install strapi-plugin-csv-exporter
 
 ```javascript
 module.exports = {
-  "csv-exporter": {
+  'csv-exporter': {
     enabled: true,
   },
 };
