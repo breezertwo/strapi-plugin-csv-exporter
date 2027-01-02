@@ -16,17 +16,16 @@ A highly configurable Strapi plugin that allows you to export your content types
 
 ## ✨ Features
 
-- **Easy CSV Export**: Export your Strapi collections to CSV format
-- **Interactive Table Preview**: View your data before export in the Admin Panel
+- **Settings Page**: Create and edit exports in the Admin Panel, in code, or both
+- **Multiple Exports per Content Type**: Each with own columns, order and draft or published status
+- **Relations & Components**: Export nested fields, joined in one cell or as one row per entry
+- **Custom Template Columns**: Combine text and fields, e.g. `{title} by {author.name}`
+- **Filters & Custom Columns**: Use Strapi filters and your own functions in the config file, to for complex exports
+- **Preview & Customize**: Check the data, then reorder or remove columns for a single download
+- **Permissions**: Respects each user's read access per field and locale
+- **i18n**: Choose which locale to export
+- **Spreadsheet-Ready**: Custom date formats and time zones, UTF-8 BOM and CSV injection protection
 - **Flexible Configuration**: Configure which content types, collumns & relations are available for export
-- **Settings Page**: Create and edit exports in the Admin Panel, without touching the code
-- **Template Columns**: Combine text and fields in one column, e.g. `{title} by {author.name}`
-- **Repeatable Components**: Export component fields and their relations, optionally with one row per entry
-- **Default Column Order**: Define the initial order of columns, relations & custom columns in the config
-- **Drag & Drop Column Reordering**: Reorder columns for both table display and CSV output in the Admin Panel
-- **i18n Support**: Export your content types based on your configured locales
-- **Permissions**: Enable for selected useres only and respects current user permissions per field & locale
-- **Custom Filtering**: Apply optional filters as you would do with Strapi Document API
 
 <img src="https://i.postimg.cc/85fbvXK6/screenshot.png" alt="Strapi Plugin CSV Exporter screenshot" width="1000">
 
@@ -44,7 +43,7 @@ npm install strapi-plugin-csv-exporter
 
 ```javascript
 module.exports = {
-  'csv-exporter': {
+  "csv-exporter": {
     enabled: true,
   },
 };
