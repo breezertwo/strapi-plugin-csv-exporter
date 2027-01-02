@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Badge,
   Box,
   Button,
   EmptyStateLayout,
@@ -41,10 +42,10 @@ const Preview = ({ table, loading, visible, onOrderChange, ...pagination }: Prev
           <Typography tag="h2" variant="delta">
             Preview
           </Typography>
-          <Typography textColor="neutral600">
-            {previewCount(table)} ·{' '}
-            {visible.length === 1 ? '1 column' : `${visible.length} columns`}
-          </Typography>
+          <Flex gap={2} wrap="wrap">
+            <Badge>{previewCount(table)}</Badge>
+            <Badge>{visible.length === 1 ? '1 column' : `${visible.length} columns`}</Badge>
+          </Flex>
         </Flex>
         <Flex gap={3} wrap="wrap">
           {modified && <TextButton onClick={() => onOrderChange()}>Reset columns</TextButton>}

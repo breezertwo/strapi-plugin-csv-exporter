@@ -67,7 +67,17 @@ const example = (name: TextOption, pattern: string, timeZone?: string) => {
     }
   }
   try {
-    return { hint: `Example · ${format(date, pattern)}` };
+    const sample = format(date, pattern);
+    return {
+      hint: (
+        <>
+          Appears as{' '}
+          <Typography variant="pi" fontWeight="semiBold" textColor="neutral800">
+            {sample}
+          </Typography>
+        </>
+      ),
+    };
   } catch {
     return { error: 'Check the format or choose a preset.' };
   }

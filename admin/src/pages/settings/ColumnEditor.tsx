@@ -144,7 +144,8 @@ const ColumnEditor = ({ draft, context, models, errors, onChange }: ColumnEditor
               if (index >= 0) {
                 const error = errors.templates?.[index];
                 return {
-                  source: `Template · ${draft.templates[index].template}`,
+                  badge: 'Template',
+                  source: draft.templates[index].template,
                   onEdit: () => setTemplateIndex(index),
                   error: error?.name ?? error?.template,
                 };

@@ -1,11 +1,20 @@
 import { useState } from 'react';
-import { Box, Flex, IconButton, Tooltip, Typography, VisuallyHidden } from '@strapi/design-system';
+import {
+  Badge,
+  Box,
+  Flex,
+  IconButton,
+  Tooltip,
+  Typography,
+  VisuallyHidden,
+} from '@strapi/design-system';
 import { ChevronDown, ChevronUp, Cross, Drag, Lock, Pencil } from '@strapi/icons';
 import { styled } from 'styled-components';
 
 import { columnHeader } from '../../../shared/columns';
 
 interface ColumnInfo {
+  badge?: string;
   source?: string;
   locked?: boolean;
   onEdit?: () => void;
@@ -136,7 +145,10 @@ const ColumnSorter = ({
                 <Position variant="pi" fontWeight="semiBold" textColor="neutral600" aria-hidden>
                   {index + 1}
                 </Position>
-                <Typography fontWeight="semiBold">{label}</Typography>
+                <Flex gap={2} wrap="wrap">
+                  <Typography fontWeight="semiBold">{label}</Typography>
+                  {info?.badge && <Badge size="S">{info.badge}</Badge>}
+                </Flex>
                 {info?.source && (
                   <Detail variant="pi" textColor="neutral600" ellipsis title={info.source}>
                     {info.source}

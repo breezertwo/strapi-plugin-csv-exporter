@@ -20,6 +20,7 @@ import {
   MenuItem,
   Searchbar,
   SimpleMenu,
+  Status,
   Table,
   Tbody,
   Td,
@@ -219,6 +220,7 @@ const ExportList = ({ settings, models, onChange }: SettingsProps) => {
                     {exports.map((entry) => {
                       const { label: source, ...badge } = SOURCES[entry.source];
                       const type = models.contentTypes.find(({ uid }) => uid === entry.uid);
+                      const published = entry.config.status === 'published';
                       const id = encodeURIComponent(entry.id);
                       const editPath = `exports/${id}`;
                       const columns = draftColumns(toDraft(entry), {
@@ -245,13 +247,18 @@ const ExportList = ({ settings, models, onChange }: SettingsProps) => {
                               ) : (
                                 <Typography fontWeight="semiBold">{entry.label}</Typography>
                               )}
-                              <Typography variant="pi" textColor="neutral600">
-                                {type?.label ?? entry.uid}
-                                {type?.draftAndPublish &&
-                                  (entry.config.status === 'published'
-                                    ? ' · Published'
-                                    : ' · Draft')}
-                              </Typography>
+                              <Flex gap={2} wrap="wrap">
+                                <Typography variant="pi" textColor="neutral600">
+                                  {type?.label ?? entry.uid}
+                                </Typography>
+                                {type?.draftAndPublish && (
+                                  <Status size="XS" variant={published ? 'success' : 'secondary'}>
+                                    <Typography tag="span" variant="pi" fontWeight="bold">
+                                      {published ? 'Published' : 'Draft'}
+                                    </Typography>
+                                  </Status>
+                                )}
+                              </Flex>
                               <Problems messages={entry.problems} />
                             </Flex>
                           </Td>

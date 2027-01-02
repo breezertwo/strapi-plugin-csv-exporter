@@ -233,12 +233,6 @@ const FieldPicker = ({ uid, models, ignore, value, onChange, onInsert }: FieldPi
                 const relation = relations.get(name);
                 const count = countFields(selection?.relation?.[name]);
                 const label = relation ? models[relation.target]?.label : 'Unavailable';
-                const detail = [
-                  label?.toLowerCase() !== name.toLowerCase() && label,
-                  relation?.isList && 'List',
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
                 return (
                   <PickerButton
                     key={name}
@@ -247,11 +241,12 @@ const FieldPicker = ({ uid, models, ignore, value, onChange, onInsert }: FieldPi
                     aria-label={`Browse ${name}`}
                   >
                     <Typography fontWeight="semiBold">{name}</Typography>
-                    {detail && (
+                    {label && label.toLowerCase() !== name.toLowerCase() && (
                       <Typography variant="pi" textColor="neutral600">
-                        {detail}
+                        {label}
                       </Typography>
                     )}
+                    {relation?.isList && <Badge size="S">List</Badge>}
                     <Box marginLeft="auto">
                       {count > 0 && <Badge active>{count} selected</Badge>}
                     </Box>
