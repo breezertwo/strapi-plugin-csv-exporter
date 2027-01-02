@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseTemplate } from './template';
+import { fallbacks, parseTemplate, setFallback } from './template';
 
 describe('parseTemplate', () => {
   it('splits text and fields', () => {
@@ -21,4 +21,23 @@ describe('parseTemplate', () => {
       expect(parseTemplate(source).error).toContain('is not a valid field');
     }
   );
+});
+
+describe('setFallback', () => {
+  const source = '\\{id} {name} {name ?? "old"} {';
+
+  it('finds the fields of an unfinished template', () => {
+    expect(fallbacks(source)).toEqual([
+      { path: 'name', fallback: '' },
+      { path: 'name', fallback: 'old' },
+    ]);
+  });
+
+  it.each([
+    [0, 'none', '\\{id} {name ?? "none"} {name ?? "old"} {'],
+    [1, 'the "new" $&', '\\{id} {name} {name ?? "the \'new\' $&"} {'],
+    [1, '', '\\{id} {name} {name} {'],
+  ])('changes only field %i to %s', (index, fallback, expected) => {
+    expect(setFallback(source, index, fallback)).toBe(expected);
+  });
 });

@@ -8,7 +8,8 @@ export interface Template {
   error?: string;
 }
 
-const FIELD = /^\{\s*([\w-]+(?:\.[\w-]+)*)\s*(?:\?\?\s*"([^"]*)"\s*)?\}/;
+const FIELD = /\{\s*([\w-]+(?:\.[\w-]+)*)\s*(?:\?\?\s*"([^"]*)"\s*)?\}/y;
+const FIELDS = new RegExp(String.raw`\\\{|${FIELD.source}`, 'g');
 
 export const parseTemplate = (source: string): Template => {
   const parts: Template['parts'] = [];
@@ -28,7 +29,8 @@ export const parseTemplate = (source: string): Template => {
       continue;
     }
 
-    const match = FIELD.exec(source.slice(index));
+    FIELD.lastIndex = index;
+    const match = FIELD.exec(source);
 
     if (!match) {
       return {
@@ -59,3 +61,18 @@ export const parseTemplate = (source: string): Template => {
 
 export const templateFields = (source: string): TemplateField[] =>
   parseTemplate(source).parts.filter((part): part is TemplateField => typeof part !== 'string');
+
+/** Unlike templateFields, this also finds fields while the template is still being typed. */
+export const fallbacks = (source: string): { path: string; fallback: string }[] =>
+  [...source.matchAll(FIELDS)]
+    .filter(([, path]) => path)
+    .map(([, path, fallback = '']) => ({ path, fallback }));
+
+export const setFallback = (source: string, index: number, fallback: string): string => {
+  const text = fallback.replace(/"/g, "'");
+  let field = 0;
+  return source.replace(FIELDS, (match, path?: string) => {
+    if (!path || field++ !== index) return match;
+    return text ? `{${path} ?? "${text}"}` : `{${path}}`;
+  });
+};
