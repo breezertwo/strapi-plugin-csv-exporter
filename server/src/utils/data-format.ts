@@ -2,16 +2,19 @@ import { TZDate } from '@date-fns/tz';
 import type { UID } from '@strapi/strapi';
 import { parseISO, format, isValid } from 'date-fns';
 
-import { toStringArray } from './query';
+import { cellName, relationCells, type RelationConfig } from '../../../shared/columns';
+import { parseTemplate, type Template } from '../../../shared/template';
 
-export interface RelationConfig {
-  column: string[];
-  relation?: {
-    [key: string]: RelationConfig;
-  };
-}
+export {
+  columnHeader,
+  expectedColumns,
+  relationCells,
+  templateConfig,
+} from '../../../shared/columns';
+export type { RelationConfig } from '../../../shared/columns';
 
 export interface ContentTypeConfig {
+  uid?: UID.ContentType;
   columns: string[];
   relation?: {
     [key: string]: RelationConfig;
@@ -26,11 +29,10 @@ export interface ContentTypeConfig {
       column: (item: any, uid: UID.ContentType) => string;
     };
   };
+  templateColumns?: {
+    [key: string]: string;
+  };
 }
-
-type AtLeastOne<T> = {
-  [K in keyof T]: Pick<T, K> & Partial<T>;
-}[keyof T];
 
 export interface CSVExporterPlugin {
   dateFormat?: string;
@@ -43,7 +45,8 @@ export interface CSVExporterPlugin {
   bom?: boolean;
   batchSize?: number;
   maxRows?: number;
-  config: AtLeastOne<Record<UID.ContentType, ContentTypeConfig>>;
+  settingsPage?: boolean;
+  config?: { [uid in UID.ContentType]?: ContentTypeConfig } & { [id: string]: ContentTypeConfig };
 }
 
 const processRelations = (relations: { [key: string]: RelationConfig }): Record<string, any> => {
@@ -87,70 +90,10 @@ export const restructureObject = async (
   return restructuredObject;
 };
 
-interface RelationCells {
-  path: string;
-  name: string;
-  columns: string[];
-  cells: string[];
-}
-
-// A relation with a single configured column keeps writing to its own key,
-// a relation with multiple configured columns is split
-const cellName = (name: string, column: string, columns: string[]): string =>
-  columns.length > 1 ? `${name}:${column}` : name;
-
-const cellNames = (name: string, columns: string[]): string[] =>
-  columns.length > 0 ? columns.map((column) => cellName(name, column, columns)) : [name];
-
-const flattenRelations = (
-  relations: { [key: string]: RelationConfig } = {},
-  parentPath = ''
-): { path: string; key: string; columns: string[] }[] =>
-  Object.entries(relations).flatMap(([key, relation]) => {
-    const path = parentPath ? `${parentPath}:${key}` : key;
-
-    return [
-      { path, key, columns: relation.column ?? [] },
-      ...flattenRelations(relation.relation, path),
-    ];
-  });
-
-const exportedFields = (config: ContentTypeConfig, ignore: string[]): string[] =>
-  (config.columns ?? []).filter((column) => !ignore.includes(column));
-
-// Relations are named after their own key, or their full path if that name clashes
-export const relationCells = (
-  config: ContentTypeConfig,
-  ignore: string[] = []
-): RelationCells[] => {
-  const relations = flattenRelations(config.relation);
-  const names = [...new Set(exportedFields(config, ignore)), ...relations.map(({ key }) => key)];
-
-  return relations.map(({ path, key, columns }) => {
-    const name = names.indexOf(key) === names.lastIndexOf(key) ? key : path;
-
-    return { path, name, columns, cells: cellNames(name, columns) };
-  });
-};
-
-export const expectedColumns = (config: ContentTypeConfig, ignore: string[] = []): string[] => {
-  const relations = relationCells(config, ignore);
-  const order = toStringArray(config.order);
-
-  const columns = [
-    ...exportedFields(config, ignore),
-    ...relations.flatMap(({ cells }) => cells),
-    ...Object.keys(config.customColumns ?? {}),
-  ];
-
-  const ordered = order.flatMap((entry) => [
-    entry,
-    ...(relations.find(({ name }) => name === entry)?.cells ?? []).filter(
-      (cell) => !order.includes(cell)
-    ),
-  ]);
-
-  return [...new Set([...ordered.filter((column) => columns.includes(column)), ...columns])];
+export const DEFAULT_FORMATS = {
+  dateFormat: 'dd.MM.yyyy HH:mm',
+  dateOnlyFormat: 'dd.MM.yyyy',
+  timeFormat: 'HH:mm',
 };
 
 interface FormatOptions {
@@ -166,16 +109,19 @@ const formatValue = (value: any, options: FormatOptions): any => {
   if (isISODateString(value)) {
     return format(
       new TZDate(value, options.timeZone ?? '+00:00'),
-      options.dateFormat ?? 'dd.MM.yyyy HH:mm'
+      options.dateFormat ?? DEFAULT_FORMATS.dateFormat
     );
   }
 
   if (isISODateOnlyString(value)) {
-    return format(parseISO(value), options.dateOnlyFormat ?? 'dd.MM.yyyy');
+    return format(parseISO(value), options.dateOnlyFormat ?? DEFAULT_FORMATS.dateOnlyFormat);
   }
 
   if (isISOTimeOnlyString(value)) {
-    return format(parseISO(`1970-01-01T${value}`), options.timeFormat ?? 'HH:mm');
+    return format(
+      parseISO(`1970-01-01T${value}`),
+      options.timeFormat ?? DEFAULT_FORMATS.timeFormat
+    );
   }
 
   if (Array.isArray(value)) {
@@ -200,6 +146,41 @@ const expandRows = (rows: Record<string, any>[], key?: string): Record<string, a
     return (entries.length > 0 ? entries : [null]).map((entry) => ({ ...row, [key]: entry }));
   });
 
+// Strapi removes the fields of an entry that the user may not read, but keeps empty ones as null
+const WITHHELD = Symbol('withheld');
+
+const readPath = (value: any, [key, ...rest]: string[]): any => {
+  if (key === undefined || value === null || value === undefined) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => readPath(entry, [key, ...rest]));
+  }
+
+  return key in value ? readPath(value[key], rest) : WITHHELD;
+};
+
+const renderTemplate = ({ parts }: Template, item: any, options: FormatOptions): string =>
+  parts
+    .map((part) => {
+      if (typeof part === 'string') {
+        return part;
+      }
+
+      const values = [readPath(item, part.path)].flat(Infinity);
+      const cells = values.map((value) =>
+        value === WITHHELD ? '' : String(formatValue(value, options) ?? '')
+      );
+
+      if (cells.some((cell) => cell !== '')) {
+        return cells.join(', ');
+      }
+
+      return values.includes(WITHHELD) ? '' : (part.fallback ?? '');
+    })
+    .join('');
+
 export const restructureData = async (
   data: any,
   config: ContentTypeConfig,
@@ -208,6 +189,9 @@ export const restructureData = async (
 ): Promise<Record<string, string>[]> => {
   const relationNames = new Map(
     relationCells(config, options.ignore).map(({ path, name }) => [path, name])
+  );
+  const templates = Object.entries(config.templateColumns ?? {}).map(
+    ([name, source]) => [name, parseTemplate(source)] as const
   );
 
   return expandRows(data, config.expand).map((item) => {
@@ -244,6 +228,10 @@ export const restructureData = async (
       } catch (error) {
         options.onCustomColumnError?.(key, error);
       }
+    }
+
+    for (const [name, template] of templates) {
+      restructuredItem[name] = renderTemplate(template, item, options);
     }
 
     return restructuredItem;

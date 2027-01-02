@@ -54,6 +54,53 @@ describe('custom columns', () => {
   });
 });
 
+describe('template columns', () => {
+  const render = async (template: string, item: any, config = {}, options = {}) =>
+    (
+      await restructureData(
+        [item],
+        { columns: [], templateColumns: { cell: template }, ...config },
+        uid,
+        options
+      )
+    ).map(({ cell }) => cell);
+
+  const victims = [
+    { name: 'Ann', weapon: { name: 'knife' } },
+    { name: 'Bob', weapon: null },
+  ];
+
+  it('joins lists, and uses the single entry of an expanded one', async () => {
+    const template = '{id}: {victims.name} ({victims.weapon.name ?? "unarmed"})';
+
+    expect(await render(template, { id: 1, victims })).toEqual(['1: Ann, Bob (knife, )']);
+    expect(await render(template, { id: 1, victims }, { expand: 'victims' })).toEqual([
+      '1: Ann (knife)',
+      '1: Bob (unarmed)',
+    ]);
+  });
+
+  it.each([
+    [{ name: null }, 'nobody'],
+    [{ name: '' }, 'nobody'],
+    [null, 'nobody'],
+    [[], 'nobody'],
+    [[{ name: null }, { name: null }], 'nobody'],
+    [{ id: 1 }, ''],
+    [[{ id: 1 }], ''],
+  ])('falls back for empty values but not for withheld ones: %j', async (author, cell) => {
+    expect(await render('{author.name ?? "nobody"}', { author })).toEqual([cell]);
+  });
+
+  it('formats values like other cells', async () => {
+    const item = { at: '2026-01-02T03:04:05.000Z', day: '2026-01-02', open: false, n: 0 };
+
+    expect(await render('{at} {day} {open} {n}', item, {}, { dateFormat: 'yyyy' })).toEqual([
+      '2026 02.01.2026 false 0',
+    ]);
+  });
+});
+
 describe('date formatting fallbacks', () => {
   const iso = [{ when: '2024-01-15T23:30:00.000Z' }];
 

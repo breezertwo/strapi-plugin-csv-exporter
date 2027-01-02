@@ -7,11 +7,16 @@ import service from './service';
 
 const uid = 'api::article.article';
 
+const savedSettings =
+  (settings: unknown = null) =>
+  () => ({ get: async () => settings });
+
 const fakeStrapi = () =>
   ({
     config: { get: () => ({ config: { [uid]: { columns: ['title'] } } }) },
     contentTypes: { [uid]: { kind: 'collectionType', attributes: { title: { type: 'string' } } } },
     log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+    store: savedSettings(),
     documents: vi.fn(() => {
       throw new Error('documents() must not be called for an invalid uid');
     }),
@@ -82,7 +87,7 @@ describe.each(['getTableData', 'downloadCSV'] as const)('%s', (method) => {
   };
 
   it('throws a ValidationError for an unconfigured uid', async () => {
-    const { result } = invoke({ uid: 'api::secret.secret' });
+    const { result } = invoke({ id: 'api::secret.secret' });
 
     await expect(result).rejects.toBeInstanceOf(errors.ValidationError);
   });
@@ -94,20 +99,20 @@ describe.each(['getTableData', 'downloadCSV'] as const)('%s', (method) => {
   });
 
   it('does not resolve with undefined, which Koa would turn into a 204', async () => {
-    const { result } = invoke({ uid: 'api::secret.secret' });
+    const { result } = invoke({ id: 'api::secret.secret' });
 
     await expect(result).rejects.toBeDefined();
   });
 
   it('does not fall back to ctx.badRequest', async () => {
-    const { ctx, result } = invoke({ uid: 'api::secret.secret' });
+    const { ctx, result } = invoke({ id: 'api::secret.secret' });
 
     await result.catch(() => {});
     expect(ctx.badRequest).not.toHaveBeenCalled();
   });
 
   it('is not swallowed and rethrown as a 500', async () => {
-    const { ctx, strapi, result } = invoke({ uid: 'api::secret.secret' });
+    const { ctx, strapi, result } = invoke({ id: 'api::secret.secret' });
 
     await result.catch(() => {});
     expect(ctx.throw).not.toHaveBeenCalled();
@@ -115,7 +120,7 @@ describe.each(['getTableData', 'downloadCSV'] as const)('%s', (method) => {
   });
 
   it('rejects before doing any i18n or database work', async () => {
-    const { result } = invoke({ uid: 'api::secret.secret' });
+    const { result } = invoke({ id: 'api::secret.secret' });
 
     await expect(result).rejects.toBeInstanceOf(errors.ValidationError);
   });
@@ -129,6 +134,7 @@ describe('getDropdownValues without i18n', () => {
         [uid]: { kind: 'collectionType', info: { displayName: 'Article' }, attributes: {} },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       plugin: (name: string) => (name === 'content-manager' ? fakePlugin()(name) : undefined),
     }) as unknown as Core.Strapi;
 
@@ -136,7 +142,9 @@ describe('getDropdownValues without i18n', () => {
     const strapi = noI18nStrapi();
     const result = await service({ strapi }).getDropdownValues(fakeCtx({}));
 
-    expect(result.contentTypes).toEqual([{ label: 'Article', value: uid, localized: false }]);
+    expect(result.contentTypes).toEqual([
+      { label: 'Article', value: uid, localized: false, fileName: 'article' },
+    ]);
   });
 
   it('reports no locales instead of failing', async () => {
@@ -179,6 +187,7 @@ describe('locale handling', () => {
         [plainUid]: { kind: 'collectionType', attributes: { title: { type: 'string' } } },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({
         findMany: async (params: any) => {
           calls.findMany.push(params);
@@ -202,7 +211,7 @@ describe('locale handling', () => {
     const { strapi, calls } = spyStrapi();
 
     const result = await service({ strapi })[method](
-      fakeCtx({ uid: plainUid, locale: 'de', sortOrder: ['title'] })
+      fakeCtx({ id: plainUid, locale: 'de', sortOrder: ['title'] })
     );
     if (method === 'downloadCSV') await readCsv(result);
 
@@ -213,7 +222,7 @@ describe('locale handling', () => {
   it('keeps the configured filters alongside the locale param', async () => {
     const { strapi, calls } = spyStrapi();
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: localizedUid, locale: 'de' }));
+    await service({ strapi }).getTableData(fakeCtx({ id: localizedUid, locale: 'de' }));
 
     expect(calls.findMany[0]).toMatchObject({ locale: 'de' });
     expect(calls.findMany[0].filters).toEqual({});
@@ -222,7 +231,7 @@ describe('locale handling', () => {
   it('counts with the same locale', async () => {
     const { strapi, calls } = spyStrapi();
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: plainUid, locale: 'de' }));
+    await service({ strapi }).getTableData(fakeCtx({ id: plainUid, locale: 'de' }));
 
     expect(calls.count[0]).toMatchObject({ locale: 'de' });
   });
@@ -230,7 +239,7 @@ describe('locale handling', () => {
   it('falls back to the default locale when none is requested', async () => {
     const { strapi, calls } = spyStrapi();
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: plainUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: plainUid }));
 
     expect(calls.findMany[0].locale).toBe('en');
   });
@@ -251,6 +260,7 @@ describe('row count', () => {
         },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({
         findMany: async (params: any) => {
           calls.findMany.push(params);
@@ -273,7 +283,7 @@ describe('row count', () => {
       filter: { title: { $contains: 'Hello' } },
     });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid }));
 
     expect(calls.count[0].filters).toEqual({ title: { $contains: 'Hello' } });
   });
@@ -285,7 +295,7 @@ describe('row count', () => {
       status: 'published',
     });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid }));
 
     expect(calls.count[0].filters).toEqual(calls.findMany[0].filters);
     expect(calls.count[0].status).toBe(calls.findMany[0].status);
@@ -295,7 +305,7 @@ describe('row count', () => {
   it('counts with the configured status', async () => {
     const { strapi, calls } = spyStrapi({ columns: ['title'], status: 'published' });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid }));
 
     expect(calls.count[0].status).toBe('published');
   });
@@ -303,7 +313,7 @@ describe('row count', () => {
   it('defaults the counted status to draft like the query does', async () => {
     const { strapi, calls } = spyStrapi({ columns: ['title'] });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid }));
 
     expect(calls.count[0].status).toBe('draft');
   });
@@ -311,7 +321,7 @@ describe('row count', () => {
   it('does not count with pagination params', async () => {
     const { strapi, calls } = spyStrapi({ columns: ['title'] });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid, limit: '5', offset: '10' }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid, limit: '5', offset: '10' }));
 
     expect(calls.count[0]).not.toHaveProperty('limit');
     expect(calls.count[0]).not.toHaveProperty('start');
@@ -325,7 +335,7 @@ describe('row count', () => {
       filter: { title: { $eq: 'a' }, ghost: { $eq: 'b' } },
     });
 
-    await service({ strapi }).getTableData(fakeCtx({ uid: filteredUid }));
+    await service({ strapi }).getTableData(fakeCtx({ id: filteredUid }));
 
     expect(calls.count[0].filters).toEqual({ title: { $eq: 'a' } });
   });
@@ -348,6 +358,7 @@ describe('column set', () => {
         },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({
         findMany: async () => rows,
         count: async () => rows.length,
@@ -361,7 +372,7 @@ describe('column set', () => {
   it('reports a column that is null on the visible page', async () => {
     const strapi = spyStrapi({ columns: ['title', 'subtitle'] }, [{ title: 'Hi' }]);
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: columnUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: columnUid }));
 
     expect(result.columns).toEqual(['title', 'subtitle']);
   });
@@ -369,7 +380,7 @@ describe('column set', () => {
   it('reports columns even when the page is empty', async () => {
     const strapi = spyStrapi({ columns: ['title', 'subtitle'] }, []);
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: columnUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: columnUid }));
 
     expect(result.columns).toEqual(['title', 'subtitle']);
   });
@@ -377,7 +388,7 @@ describe('column set', () => {
   it('honours ignore in the reported columns', async () => {
     const strapi = spyStrapi({ columns: ['title', 'subtitle'] }, [{ title: 'Hi' }], ['subtitle']);
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: columnUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: columnUid }));
 
     expect(result.columns).toEqual(['title']);
   });
@@ -387,7 +398,7 @@ describe('column set', () => {
 
     const csv = await readCsv(
       await service({ strapi }).downloadCSV(
-        fakeCtx({ uid: columnUid, sortOrder: ['title', 'subtitle'] })
+        fakeCtx({ id: columnUid, sortOrder: ['title', 'subtitle'] })
       )
     );
 
@@ -416,6 +427,7 @@ describe('admin permissions', () => {
         },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({ findMany: async () => rows, count: async () => rows.length }),
       plugin: pluginDouble,
     }) as unknown as Core.Strapi;
@@ -426,14 +438,14 @@ describe('admin permissions', () => {
       const strapi = makeStrapi(fakePlugin({ canRead: false }));
 
       await expect(
-        service({ strapi })[method](fakeCtx({ uid: permUid, sortOrder: ['title'] }))
+        service({ strapi })[method](fakeCtx({ id: permUid, sortOrder: ['title'] }))
       ).rejects.toBeInstanceOf(errors.ForbiddenError);
     }
   );
 
   it('denies when the request carries no userAbility', async () => {
     const strapi = makeStrapi(fakePlugin());
-    const ctx = { query: { uid: permUid }, state: {}, throw: vi.fn() } as unknown as Context;
+    const ctx = { query: { id: permUid }, state: {}, throw: vi.fn() } as unknown as Context;
 
     await expect(service({ strapi }).getTableData(ctx)).rejects.toBeInstanceOf(
       errors.ForbiddenError
@@ -445,7 +457,7 @@ describe('admin permissions', () => {
 
     const csv = await readCsv(
       await service({ strapi }).downloadCSV(
-        fakeCtx({ uid: permUid, sortOrder: ['title', 'secret'] })
+        fakeCtx({ id: permUid, sortOrder: ['title', 'secret'] })
       )
     );
 
@@ -457,15 +469,33 @@ describe('admin permissions', () => {
   it('omits unreadable fields from the table columns too', async () => {
     const strapi = makeStrapi(fakePlugin({ allowFields: ['title', 'createdAt'] }));
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: permUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: permUid }));
 
     expect(result.columns).toEqual(['title', 'createdAt']);
+  });
+
+  it('omits template columns that use a field the role may not read', async () => {
+    const strapi = makeStrapi(fakePlugin({ allowFields: ['title'] }));
+    strapi.store = savedSettings({
+      exports: {
+        x: {
+          uid: permUid,
+          columns: ['title'],
+          templateColumns: { Shown: '<{title}>', Hidden: '{title} {secret ?? "no secret"}' },
+        },
+      },
+    }) as unknown as Core.Strapi['store'];
+
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: 'x' }));
+
+    expect(result.columns).toEqual(['title', 'Shown']);
+    expect(result.data).toEqual([{ title: 'Hi', Shown: '<Hi>' }]);
   });
 
   it('does not send the values of hidden columns to the preview', async () => {
     const strapi = makeStrapi(fakePlugin({ allowFields: ['title'] }));
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: permUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: permUid }));
 
     expect(result.data).toEqual([{ title: 'Hi' }]);
   });
@@ -479,7 +509,7 @@ describe('admin permissions', () => {
       [{ title: 'Hi', createdAt: '2024-01-15T10:00:00.000Z', secret: 'shh' }]
     );
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: permUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: permUid }));
 
     expect(result.columns).toContain('createdAt');
     expect(result.columns).not.toContain('secret');
@@ -488,7 +518,7 @@ describe('admin permissions', () => {
   it('keeps every column for a role without field restrictions', async () => {
     const strapi = makeStrapi(fakePlugin());
 
-    const result = await service({ strapi }).getTableData(fakeCtx({ uid: permUid }));
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: permUid }));
 
     expect(result.columns).toEqual(['title', 'createdAt', 'secret']);
   });
@@ -515,13 +545,14 @@ describe('dropdown content type matching', () => {
         },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       plugin: fakePlugin(),
     } as unknown as Core.Strapi;
 
     const result = await service({ strapi }).getDropdownValues(fakeCtx({}));
 
     expect(result.contentTypes).toEqual([
-      { label: 'Post', value: 'api::post.post', localized: false },
+      { label: 'Post', value: 'api::post.post', localized: false, fileName: 'post' },
     ]);
   });
 
@@ -530,6 +561,7 @@ describe('dropdown content type matching', () => {
       config: { get: () => ({ config: { 'api::home.home': { columns: ['title'] } } }) },
       contentTypes: { 'api::home.home': { kind: 'singleType', attributes: {} } },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       plugin: fakePlugin(),
     } as unknown as Core.Strapi;
 
@@ -557,6 +589,7 @@ describe('streamed export', () => {
         [streamUid]: { kind: 'collectionType', attributes: { title: { type: 'string' } } },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({
         findMany: async ({ limit, start }: any) => {
           calls.push({ limit, start });
@@ -571,7 +604,7 @@ describe('streamed export', () => {
   };
 
   const download = (strapi: Core.Strapi) =>
-    service({ strapi }).downloadCSV(fakeCtx({ uid: streamUid, sortOrder: ['title'] }));
+    service({ strapi }).downloadCSV(fakeCtx({ id: streamUid, sortOrder: ['title'] }));
 
   it('fetches in batches instead of loading everything at once', async () => {
     const { strapi, calls } = spyStrapi(12, { batchSize: 5 });
@@ -617,7 +650,7 @@ describe('streamed export', () => {
       },
     });
 
-    const csv = await readCsv(await service({ strapi }).downloadCSV(fakeCtx({ uid: streamUid })));
+    const csv = await readCsv(await service({ strapi }).downloadCSV(fakeCtx({ id: streamUid })));
 
     expect(csv.trim().split('\r\n').slice(1)).toEqual([
       'row0,a',
@@ -638,7 +671,7 @@ describe('streamed export', () => {
 
   it('closes the connection when fetching fails midway', async () => {
     const { strapi } = spyStrapi(3);
-    const ctx = fakeCtx({ uid: streamUid });
+    const ctx = fakeCtx({ id: streamUid });
     ctx.res = { headersSent: true, destroy: vi.fn() } as unknown as Context['res'];
     strapi.documents = (() => ({
       findMany: async () => {
@@ -678,6 +711,7 @@ describe('column set does not depend on the data', () => {
         },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       documents: () => ({
         findMany: async ({ limit, start }: any) => rows.slice(start, start + limit),
         count: async () => rows.length,
@@ -695,9 +729,7 @@ describe('column set does not depend on the data', () => {
     const strapi = makeStrapi(rows, ['title']);
 
     const csv = await readCsv(
-      await service({ strapi }).downloadCSV(
-        fakeCtx({ uid: colUid, sortOrder: ['title', 'secret'] })
-      )
+      await service({ strapi }).downloadCSV(fakeCtx({ id: colUid, sortOrder: ['title', 'secret'] }))
     );
 
     expect(csv).not.toContain('Secret');
@@ -708,9 +740,7 @@ describe('column set does not depend on the data', () => {
     const strapi = makeStrapi([{ title: 'a' }]);
 
     const csv = await readCsv(
-      await service({ strapi }).downloadCSV(
-        fakeCtx({ uid: colUid, sortOrder: ['title', 'secret'] })
-      )
+      await service({ strapi }).downloadCSV(fakeCtx({ id: colUid, sortOrder: ['title', 'secret'] }))
     );
 
     expect(csv).toContain('Title,Secret');
@@ -725,6 +755,7 @@ describe('localized flag in the dropdown', () => {
         [uid]: { kind: 'collectionType', info: { displayName: 'Article' }, attributes: {} },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       plugin: (name: string) =>
         name === 'content-manager'
           ? fakePlugin()(name)
@@ -753,11 +784,121 @@ describe('localized flag in the dropdown', () => {
         [uid]: { kind: 'collectionType', info: { displayName: 'Article' }, attributes: {} },
       },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(),
       plugin: (name: string) => (name === 'content-manager' ? fakePlugin()(name) : undefined),
     } as unknown as Core.Strapi;
 
     const result = await service({ strapi }).getDropdownValues(fakeCtx({}));
 
     expect(result.contentTypes[0].localized).toBe(false);
+  });
+});
+
+describe('several exports per content type', () => {
+  const crimeUid = 'api::crime.crime';
+  const victims = [{ name: 'Ann' }, { name: 'Bob' }];
+
+  const makeStrapi = (settings?: unknown, total = 1) => {
+    const findMany = vi.fn(async (_params: any) => [
+      { identifier: '001', place: 'Berlin', victims },
+    ]);
+    const strapi = {
+      config: {
+        get: () => ({
+          config: {
+            [crimeUid]: {
+              columns: ['identifier'],
+              relation: { victims: { column: ['name'] } },
+              expand: 'victims',
+              customColumns: {
+                summary: { column: (item: any) => `${item.identifier}: ${item.victims.name}` },
+              },
+            },
+            'crimes-short': { uid: crimeUid, columns: ['identifier'] },
+          },
+        }),
+      },
+      contentTypes: {
+        [crimeUid]: {
+          kind: 'collectionType',
+          info: { displayName: 'Crime' },
+          attributes: { identifier: { type: 'string' }, place: { type: 'string' } },
+        },
+      },
+      log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      store: savedSettings(settings),
+      documents: () => ({ findMany, count: async () => total }),
+      plugin: fakePlugin(),
+    } as unknown as Core.Strapi;
+
+    return { strapi, findMany };
+  };
+
+  it('lists the exports from code and the admin', async () => {
+    const { strapi } = makeStrapi({
+      exports: {
+        'f3b1-42': { uid: crimeUid, dropdownLabel: 'Fälle & Orte', columns: ['identifier'] },
+      },
+    });
+
+    const { contentTypes } = await service({ strapi }).getDropdownValues(fakeCtx({}));
+
+    expect(contentTypes.map(({ label, value, fileName }) => [label, value, fileName])).toEqual([
+      ['Crime', crimeUid, 'crime'],
+      ['crimes-short', 'crimes-short', 'crimes-short'],
+      ['Fälle & Orte', 'f3b1-42', 'fälle-orte'],
+    ]);
+  });
+
+  it('exports the definition that was asked for', async () => {
+    const { strapi } = makeStrapi();
+
+    const csv = await readCsv(
+      await service({ strapi }).downloadCSV(fakeCtx({ id: 'crimes-short' }))
+    );
+
+    expect(csv).toBe('\uFEFFIdentifier\r\n001\r\n');
+  });
+
+  it('distinguishes source entries on the page from expanded rows and the total', async () => {
+    const { strapi } = makeStrapi(undefined, 3);
+    const exporter = service({ strapi });
+
+    const expanded = await exporter.getTableData(fakeCtx({ id: crimeUid, limit: '1' }));
+    expect(expanded).toMatchObject({ count: 3, expandedFrom: 1 });
+    expect(expanded.data).toHaveLength(2);
+
+    const plain = await exporter.getTableData(fakeCtx({ id: 'crimes-short', limit: '1' }));
+    expect(plain).not.toHaveProperty('expandedFrom');
+    expect(plain.count).toBe(3);
+  });
+
+  it.each(['getTableData', 'downloadCSV'] as const)(
+    '%s rejects a saved export whose column no longer exists before fetching anything',
+    async (method) => {
+      const { strapi, findMany } = makeStrapi({
+        exports: { x: { uid: crimeUid, dropdownLabel: 'X', columns: ['identifier', 'renamed'] } },
+      });
+
+      await expect(service({ strapi })[method](fakeCtx({ id: 'x' }))).rejects.toThrow(
+        /has to be updated in the settings.*unknown column\(s\): renamed/
+      );
+      expect(findMany).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps custom columns working after the admin removed what they read', async () => {
+    const { strapi, findMany } = makeStrapi({ edits: { [crimeUid]: { columns: ['place'] } } });
+
+    const result = await service({ strapi }).getTableData(fakeCtx({ id: crimeUid }));
+
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      fields: ['place', 'identifier'],
+      populate: { victims: { fields: ['name'] } },
+    });
+    expect(result.data).toEqual([
+      { place: 'Berlin', summary: '001: Ann' },
+      { place: 'Berlin', summary: '001: Bob' },
+    ]);
   });
 });

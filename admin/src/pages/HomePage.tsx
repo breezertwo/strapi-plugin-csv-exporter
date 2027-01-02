@@ -1,357 +1,310 @@
 import { useEffect, useState } from 'react';
-import { useFetchClient } from '@strapi/strapi/admin';
-import { format } from 'date-fns';
+import { Layouts, Page, useFetchClient, useNotification, useRBAC } from '@strapi/strapi/admin';
 import {
-  Status,
-  Typography,
+  Box,
   Button,
+  EmptyStateLayout,
+  Field,
+  Flex,
+  LinkButton,
+  Loader,
   SingleSelect,
   SingleSelectOption,
-  Loader,
-  Flex,
+  Status,
+  Typography,
 } from '@strapi/design-system';
-import { StrapiTable } from '../components/StrapiTable';
-import { ColumnSorter } from '../components/ColumnSorter';
+import { Cog, Download, Plus } from '@strapi/icons';
+import { format } from 'date-fns';
+import { Link, useSearchParams } from 'react-router-dom';
 
-type DropDownValue = {
+import { Preview } from '../components/Preview';
+import { SETTINGS_PERMISSIONS } from '../permissions';
+import type { TableData } from '../utils/preview';
+import { useErrorMessage } from '../utils/useErrorMessage';
+
+interface Option {
   label: string;
   value: string;
+}
+
+interface ExportOption extends Option {
   localized?: boolean;
-};
+  fileName: string;
+}
 
 interface DropDownValues {
-  locales: DropDownValue[];
-  contentTypes: DropDownValue[];
-}
-
-interface DropDownValuesResponse extends DropDownValues {
+  locales: Option[];
+  contentTypes: ExportOption[];
   defaultLocale?: string;
-}
-
-interface TableDataResponse {
-  columns?: string[];
-  data?: Array<Record<string, string>>;
-  count: number;
 }
 
 const HomePage = () => {
   const { get } = useFetchClient();
+  const { allowedActions } = useRBAC(SETTINGS_PERMISSIONS);
+  const getErrorMessage = useErrorMessage();
+  const [options, setOptions] = useState<DropDownValues>();
+  const [error, setError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const id = params.get('export');
+  const selected = options?.contentTypes.find((option) => option.value === id);
+  const locale = options?.locales.find((option) => option.value === params.get('locale'));
 
-  const [dropDownData, setDropDownData] = useState<DropDownValues>({
-    locales: [],
-    contentTypes: [],
-  });
-  const [columns, setColumns] = useState<string[]>([]);
-  const [sortedColumns, setSortedColumns] = useState<string[]>([]);
-  const [tableData, setTableData] = useState<Array<Record<string, string>>>([]);
-  const [selectedValue, setSelectedValue] = useState<string | null>(null);
-  const [selectedLocale, setSelectedLocale] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSuccessMessage, setIsSuccessMessage] = useState(false);
-  const [isError, setIsError] = useState(false);
-  const [fileName, setFileName] = useState('');
-
-  const [loading, setLoading] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const showLocales =
-    dropDownData.locales.length > 0 &&
-    Boolean(dropDownData.contentTypes.find((type) => type.value === selectedValue)?.localized);
-  const [totalRows, setTotalRows] = useState(0);
-  const [perPage, setPerPage] = useState(10);
-  const [currentPage, setCurrentPage] = useState(1);
+  const setOption = (key: 'export' | 'locale', value: string) => {
+    const next = new URLSearchParams(params);
+    next.set(key, value);
+    setParams(next, { replace: true });
+  };
 
   useEffect(() => {
-    const fetchDropdownData = async () => {
-      try {
-        const { data } = await get<DropDownValuesResponse>('/csv-exporter/dropdownvalues');
-        setDropDownData(data);
-
-        if (data.defaultLocale) {
-          setSelectedLocale(data.defaultLocale);
-        } else if (data.locales?.length) {
-          setSelectedLocale(data.locales[0].value);
-        }
-
-        setIsLoading(false);
-      } catch (error) {
-        console.error('Error fetching dropdown value:', error);
-        setIsLoading(false);
-      }
-    };
-
-    fetchDropdownData();
+    get<DropDownValues>('/csv-exporter/dropdownvalues')
+      .then(({ data }) => setOptions(data))
+      .catch((reason) => setError(getErrorMessage(reason)));
   }, []);
 
-  const handleCollectionTypeChange = async (value: string | null) => {
-    setSelectedValue(value);
-    setCurrentPage(1);
-    if (value) {
-      fetchData(value, 1, perPage, selectedLocale, true);
-    } else {
-      setColumns([]);
-      setSortedColumns([]);
-      setTableData([]);
-    }
-  };
+  if (!options && !error) return <Page.Loading />;
 
-  const handleLocaleChange = async (locale: string) => {
-    if (isLoading) return;
-    setSelectedLocale(locale);
+  return (
+    <Page.Main>
+      <Page.Title>CSV Exporter</Page.Title>
+      <Layouts.Header
+        title="CSV Exporter"
+        subtitle="Choose a saved export to preview the data and download a CSV."
+        primaryAction={
+          allowedActions.canManage && (
+            <LinkButton
+              tag={Link}
+              to="/settings/csv-exporter"
+              size="S"
+              startIcon={<Cog />}
+              variant="tertiary"
+            >
+              Manage exports
+            </LinkButton>
+          )
+        }
+      />
+      <Layouts.Content>
+        {error && (
+          <Status variant="danger">
+            <Typography>{error}</Typography>
+          </Status>
+        )}
+        {options &&
+          (options.contentTypes.length === 0 ? (
+            <EmptyStateLayout
+              content={
+                allowedActions.canManage
+                  ? 'No exports are available to you. Create an export for a content type you can read.'
+                  : 'No exports are available to you. Ask an administrator to set up an export or check your access.'
+              }
+              action={
+                allowedActions.canManage && (
+                  <LinkButton tag={Link} to="/settings/csv-exporter/new" startIcon={<Plus />}>
+                    Create export
+                  </LinkButton>
+                )
+              }
+            />
+          ) : (
+            <ExportView
+              key={selected?.value}
+              options={options}
+              selected={selected}
+              locale={locale?.value ?? options.defaultLocale ?? options.locales[0]?.value ?? ''}
+              onLocaleChange={(value) => setOption('locale', value)}
+              unavailable={Boolean(id && !selected)}
+              onSelect={(value) => setOption('export', value)}
+            />
+          ))}
+      </Layouts.Content>
+    </Page.Main>
+  );
+};
 
-    if (!selectedValue) return;
-    fetchData(selectedValue, currentPage, perPage, locale, false);
-  };
+interface ExportViewProps {
+  options: DropDownValues;
+  selected?: ExportOption;
+  locale: string;
+  onLocaleChange: (locale: string) => void;
+  unavailable: boolean;
+  onSelect: (id: string) => void;
+}
 
-  const handleColumnsReorder = (newOrder: string[]) => {
-    setSortedColumns(newOrder);
-  };
+const ExportView = ({
+  options,
+  selected,
+  unavailable,
+  locale,
+  onLocaleChange,
+  onSelect,
+}: ExportViewProps) => {
+  const { get } = useFetchClient();
+  const { toggleNotification } = useNotification();
+  const getErrorMessage = useErrorMessage();
+  const [table, setTable] = useState<TableData>();
+  const [order, setOrder] = useState<string[]>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [perPage, setPerPage] = useState(10);
+  const [page, setPage] = useState(1);
+  const columns = table?.columns ?? [];
+  const visible = order?.filter((name) => columns.includes(name)) ?? columns;
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const handleColumnDelete = (columnToDelete: string) => {
-    const updatedColumns = sortedColumns.filter((column) => column !== columnToDelete);
-    setSortedColumns(updatedColumns);
-  };
+  useEffect(() => {
+    if (!selected) return;
 
-  const handleResetColumns = () => {
-    setSortedColumns([...columns]);
-  };
+    const controller = new AbortController();
+    setError('');
+    setLoading(true);
+    const query = new URLSearchParams({
+      id: selected.value,
+      limit: String(perPage),
+      offset: String((page - 1) * perPage),
+      locale,
+      timezone,
+    });
 
-  const handleDownloadCSV = async () => {
-    if (!selectedValue || sortedColumns.length === 0 || isDownloading) return;
+    get<TableData>(`/csv-exporter/tabledata?${query}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setTable(data);
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) {
+          setTable(undefined);
+          setError(getErrorMessage(reason));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
-    setIsDownloading(true);
+    return () => controller.abort();
+  }, [get, selected, page, perPage, locale, timezone]);
 
+  const download = async () => {
+    if (!selected || !visible.length || downloading) return;
+    setDownloading(true);
     try {
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
       const { data: blob } = await get('/csv-exporter/download', {
         responseType: 'blob',
         params: {
-          uid: selectedValue,
-          locale: selectedLocale,
-          timezone: timeZone,
-          sortOrder: sortedColumns,
+          id: encodeURIComponent(selected.value),
+          locale: encodeURIComponent(locale),
+          timezone: encodeURIComponent(timezone),
+          sortOrder: visible.map(encodeURIComponent),
         },
       });
-
-      const formattedDate = format(new Date(), 'dd_MM_yyyy_HH_mm');
-      const downloadFileName = `${selectedValue?.split('.')[1]}-export-${formattedDate}.csv`;
-      setFileName(downloadFileName);
 
       const href = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = href;
-      link.download = downloadFileName;
+      link.download = `${selected.fileName}-export-${format(new Date(), 'dd_MM_yyyy_HH_mm')}.csv`;
       link.click();
       window.URL.revokeObjectURL(href);
-
-      setIsSuccessMessage(true);
-      setTimeout(() => {
-        setIsSuccessMessage(false);
-      }, 8000);
-    } catch (error) {
-      setIsError(true);
-      setTimeout(() => {
-        setIsError(false);
-      }, 8000);
-
-      console.error('Error downloading csv file:', error);
+      toggleNotification({ type: 'success', message: `Download started for ${link.download}` });
+    } catch {
+      toggleNotification({
+        type: 'danger',
+        message: 'Could not download the CSV. Please try again.',
+      });
     } finally {
-      setIsDownloading(false);
-    }
-  };
-
-  const fetchData = async (
-    value: string,
-    page: number,
-    newPerPage: number,
-    locale?: string,
-    resetSortedColumns?: boolean,
-    offsetOverride?: number
-  ) => {
-    setLoading(true);
-    if (value) {
-      try {
-        const offset = offsetOverride ?? (page - 1) * newPerPage;
-        const limit = newPerPage;
-        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-        const { data: table } = await get<TableDataResponse>(
-          `/csv-exporter/tabledata?uid=${value}&limit=${limit}&offset=${offset}&locale=${locale || selectedLocale}&timezone=${timeZone}`
-        );
-
-        if (table.columns) {
-          setColumns(table.columns);
-          // Initialize sorted columns if not already set or if reset is requested
-          if (sortedColumns.length === 0 || resetSortedColumns) {
-            setSortedColumns(table.columns);
-          }
-        }
-
-        if (table.data) {
-          setTableData(table.data);
-          setTotalRows(table.count);
-        }
-
-        return table;
-      } catch (error) {
-        console.error('Error fetching table data:', error);
-      } finally {
-        setLoading(false);
-      }
-    }
-  };
-
-  const handlePageChange = (page: number) => {
-    if (!selectedValue) return;
-    setCurrentPage(page);
-    fetchData(selectedValue, page, perPage, selectedLocale, false);
-  };
-
-  const handlePerRowsChange = async (newPerPage: number, currentPage: number) => {
-    if (!selectedValue) return;
-
-    setLoading(true);
-    setPerPage(newPerPage);
-    setCurrentPage(1);
-
-    try {
-      const table = await fetchData(
-        selectedValue,
-        currentPage,
-        newPerPage,
-        selectedLocale,
-        false,
-        0
-      );
-
-      if (table?.data) {
-        setTableData(table.data);
-        setTotalRows(table.count);
-      }
-    } catch (error) {
-      console.error('Error fetching table data:', error);
-    } finally {
-      setLoading(false);
+      setDownloading(false);
     }
   };
 
   return (
-    <Flex
-      paddingTop={8}
-      paddingBottom={8}
-      paddingLeft={10}
-      paddingRight={10}
-      gap={6}
-      direction="column"
-      alignItems="stretch"
-      grow={1}
-    >
-      <Typography variant="alpha">CSV Export</Typography>
-      <Flex gap={4} direction="row" justifyContent="space-between" alignItems="flex-end">
-        <Flex gap={2} direction="column" marginTop={2} alignItems="flex-start" grow={1}>
-          <label htmlFor="collectionType">
-            <Typography variant="omega" fontWeight="bold">
-              Collection Type
-            </Typography>
-          </label>
-          <div style={{ maxWidth: '324px', display: 'flex', alignItems: 'center' }}>
+    <Flex direction="column" alignItems="stretch" gap={5} paddingBottom={6}>
+      <Flex
+        alignItems="flex-end"
+        wrap="wrap"
+        gap={4}
+        background="neutral0"
+        shadow="filterShadow"
+        padding={5}
+        hasRadius
+      >
+        <Box flex="1 1 24rem" minWidth={0} maxWidth="32rem">
+          <Field.Root>
+            <Field.Label>Export</Field.Label>
             <SingleSelect
-              id="collectionType"
-              value={selectedValue || ''}
-              onChange={(value) => handleCollectionTypeChange(value.toString())}
-              size="M"
-              placeholder="Select Collection Type"
+              value={selected?.value ?? ''}
+              placeholder="Select an export"
+              disabled={downloading}
+              onChange={(value) => onSelect(String(value))}
             >
-              {dropDownData.contentTypes.map((item) => (
-                <SingleSelectOption key={item.value} value={item.value}>
-                  {item.label}
+              {options.contentTypes.map(({ label, value }) => (
+                <SingleSelectOption key={value} value={value}>
+                  {label}
                 </SingleSelectOption>
               ))}
             </SingleSelect>
-            {isLoading && <Loader small />}
-          </div>
-        </Flex>
-        {showLocales && (
-          <Flex gap={2} direction="column" marginTop={2} alignItems="flex-start">
-            <div style={{ maxWidth: '324px', display: 'flex', alignItems: 'center' }}>
+          </Field.Root>
+        </Box>
+        {selected?.localized && options.locales.length > 0 && (
+          <Box flex="1 1 18rem" minWidth={0} maxWidth={{ initial: '32rem', medium: '24rem' }}>
+            <Field.Root>
+              <Field.Label>Locale</Field.Label>
               <SingleSelect
-                id="locales"
-                value={selectedLocale || ''}
+                value={locale}
+                disabled={downloading}
                 onChange={(value) => {
-                  handleLocaleChange(value.toString());
+                  if (value !== locale) {
+                    setPage(1);
+                    onLocaleChange(String(value));
+                  }
                 }}
-                size="M"
-                placeholder="Select locale"
               >
-                {dropDownData.locales.map((item) => (
-                  <SingleSelectOption key={item.value} value={item.value}>
-                    {item.label}
+                {options.locales.map(({ label, value }) => (
+                  <SingleSelectOption key={value} value={value}>
+                    {label}
                   </SingleSelectOption>
                 ))}
               </SingleSelect>
-            </div>
-          </Flex>
+            </Field.Root>
+          </Box>
         )}
+        <Button
+          marginLeft="auto"
+          size="L"
+          startIcon={<Download />}
+          disabled={!visible.length || downloading || loading}
+          loading={downloading}
+          onClick={download}
+        >
+          {downloading ? 'Preparing CSV…' : 'Download CSV'}
+        </Button>
       </Flex>
-      {selectedValue && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <Flex gap={3} alignItems="center">
-            <Button
-              onClick={handleDownloadCSV}
-              disabled={sortedColumns.length === 0 || isDownloading}
-              loading={isDownloading}
-              size="L"
-              style={{
-                width: '300px',
-              }}
-            >
-              {isDownloading ? 'Preparing export…' : 'Download'}
-            </Button>
-            {sortedColumns.length > 0 && (
-              <Typography variant="omega" textColor="neutral600">
-                {totalRows === 1 ? '1 entry' : `${totalRows.toLocaleString()} entries`} ·{' '}
-                {sortedColumns.length === 1 ? '1 column' : `${sortedColumns.length} columns`}
-              </Typography>
-            )}
-          </Flex>
-
-          {sortedColumns.length === 0 && (
-            <Status variant="warning">
-              <Typography>Select at least one column to export.</Typography>
-            </Status>
-          )}
-
-          {isSuccessMessage && (
-            <Status variant="success">
-              <Typography>Download completed: {fileName} successfully downloaded!</Typography>
-            </Status>
-          )}
-
-          {isError && (
-            <Status variant="danger">
-              <Typography>Error occurred while downloading the CSV file.</Typography>
-            </Status>
-          )}
-
-          <ColumnSorter
-            columns={sortedColumns}
-            onColumnsReorder={handleColumnsReorder}
-            onColumnDelete={handleColumnDelete}
-            onResetColumns={handleResetColumns}
-            originalColumnsCount={columns.length}
-          />
-
-          <StrapiTable
-            columns={sortedColumns}
-            data={tableData}
-            totalRows={totalRows}
-            currentPage={currentPage}
-            perPage={perPage}
-            loading={loading}
-            onPageChange={handlePageChange}
-            onPerPageChange={handlePerRowsChange}
-          />
-        </div>
+      {unavailable && (
+        <Status variant="warning">
+          <Typography>This export is unavailable. Choose a different export.</Typography>
+        </Status>
+      )}
+      {error && (
+        <Status variant="danger">
+          <Typography>{error}</Typography>
+        </Status>
+      )}
+      {selected && loading && !table && (
+        <Flex justifyContent="center" padding={6}>
+          <Loader>Loading preview</Loader>
+        </Flex>
+      )}
+      {table && (
+        <Preview
+          table={table}
+          loading={loading}
+          visible={visible}
+          onOrderChange={setOrder}
+          currentPage={page}
+          perPage={perPage}
+          onPageChange={setPage}
+          onPerPageChange={(value) => {
+            setPage(1);
+            setPerPage(value);
+          }}
+        />
       )}
     </Flex>
   );

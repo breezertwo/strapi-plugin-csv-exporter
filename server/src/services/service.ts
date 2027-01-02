@@ -1,17 +1,22 @@
 import { Readable } from 'node:stream';
 
-import type { Core, UID } from '@strapi/strapi';
+import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import {
   restructureData,
   restructureObject,
+  columnHeader,
   expectedColumns,
+  templateConfig,
   validateFilter,
   getDefaultLocale,
   getLocaleOptions,
   isLocalizedContentType,
-  getPluginConfig,
-  assertExportableUid,
+  getExporterConfig,
+  findExport,
+  assertNotOutdated,
+  exportLabel,
+  exportFileName,
   assertCanReadContentType,
   canReadContentType,
   scopeQueryToPermissions,
@@ -28,37 +33,47 @@ import {
   CSV_LINE_BREAK,
   CSV_CONTENT_TYPE,
   UTF8_BOM,
+  type ExportDefinition,
+  type ExporterConfig,
   type PermissionChecker,
 } from '../utils';
 
 const exportableColumns = async (
   strapi: Core.Strapi,
   ctx: Context,
-  uid: UID.ContentType,
+  { uid, config }: Pick<ExportDefinition, 'uid' | 'config'>,
+  { ignore, excludePrivateFields }: Pick<ExporterConfig, 'ignore' | 'excludePrivateFields'>,
   checker: PermissionChecker
 ): Promise<string[]> => {
-  const { config, ignore, excludePrivateFields } = getPluginConfig(strapi);
-  const unreadable = await unreadableRelationColumns(
-    strapi,
-    ctx,
-    uid,
-    checker,
-    config[uid],
-    ignore
-  );
-  const excluded = excludedRelationColumns(strapi, uid, config[uid], ignore, excludePrivateFields);
+  const unreadable = await unreadableRelationColumns(strapi, ctx, uid, checker, config, ignore);
+  const excluded = excludedRelationColumns(strapi, uid, config, ignore, excludePrivateFields);
+  const hidden = new Set([...unreadable, ...excluded]);
+
+  for (const [name, source] of Object.entries(config.templateColumns ?? {})) {
+    const fields = templateConfig(source);
+    const options = { ignore, excludePrivateFields };
+    const exportable = await exportableColumns(
+      strapi,
+      ctx,
+      { uid, config: fields },
+      options,
+      checker
+    );
+
+    if (exportable.length < expectedColumns(fields).length) {
+      hidden.add(name);
+    }
+  }
 
   return permittedColumns(
     checker,
-    expectedColumns(config[uid], ignore).filter(
-      (column) => !unreadable.has(column) && !excluded.has(column)
-    ),
+    expectedColumns(config, ignore).filter((column) => !hidden.has(column)),
     strapi.contentTypes[uid].attributes,
     excludePrivateFields
   );
 };
 
-const warnOncePerCustomColumn = (strapi: Core.Strapi, uid: UID.ContentType) => {
+const warnOncePerCustomColumn = (strapi: Core.Strapi, id: string) => {
   const warned = new Set<string>();
 
   return (column: string, error: unknown) => {
@@ -66,7 +81,7 @@ const warnOncePerCustomColumn = (strapi: Core.Strapi, uid: UID.ContentType) => {
 
     warned.add(column);
     strapi.log.warn(
-      `[csv-exporter] Custom column "${column}" of "${uid}" failed, affected cells are left empty: ${error}`
+      `[csv-exporter] Custom column "${column}" of "${id}" failed, affected cells are left empty: ${error}`
     );
   };
 };
@@ -74,18 +89,26 @@ const warnOncePerCustomColumn = (strapi: Core.Strapi, uid: UID.ContentType) => {
 const service = ({ strapi }: { strapi: Core.Strapi }) => ({
   async getDropdownValues(ctx: Context) {
     try {
-      const { config } = getPluginConfig(strapi);
-      const dropDownValues = (Object.keys(config) as UID.ContentType[])
+      const { exports } = await getExporterConfig(strapi);
+      const dropDownValues = [...exports.values()]
         .filter(
-          (uid) =>
+          ({ uid }) =>
             strapi.contentTypes[uid]?.kind === 'collectionType' &&
             canReadContentType(strapi, ctx, uid)
         )
-        .map((uid) => ({
-          label: config[uid]?.dropdownLabel ?? strapi.contentTypes[uid]?.info?.displayName ?? uid,
-          value: uid,
-          localized: isLocalizedContentType(strapi, uid),
-        }));
+        .map((definition) => {
+          const label = exportLabel(
+            definition,
+            strapi.contentTypes[definition.uid]?.info?.displayName
+          );
+
+          return {
+            label,
+            value: definition.id,
+            localized: isLocalizedContentType(strapi, definition.uid),
+            fileName: exportFileName(definition, label),
+          };
+        });
 
       dropDownValues.sort((a, b) => a.label.localeCompare(b.label));
 
@@ -106,36 +129,33 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
   },
   async getTableData(ctx: Context) {
     try {
+      const exporterConfig = await getExporterConfig(strapi);
       const {
-        config,
         dateFormat,
         dateOnlyFormat,
         timeFormat,
         timeZone: configTimeZone,
         ignore,
-      } = getPluginConfig(strapi);
+      } = exporterConfig;
 
-      const uid = ctx.query.uid as UID.ContentType;
-
-      assertExportableUid(uid, config, strapi.contentTypes);
+      const definition = findExport(ctx.query.id, exporterConfig.exports, strapi.contentTypes);
+      const { id, uid, config } = definition;
       const permissionChecker = assertCanReadContentType(strapi, ctx, uid);
+      assertNotOutdated(strapi, definition, ignore);
 
       const limit = clampPageSize(parseInt(ctx.query.limit as string, 10) || 10);
       const offset = parseInt(ctx.query.offset as string, 10) || 0;
       const locale = (ctx.query.locale as string) || (await getDefaultLocale(strapi));
       const timeZone = (ctx.query.timezone as string) || '+00:00';
 
-      const validatedFilters = validateFilter(
-        config[uid].filter,
-        strapi.contentTypes[uid].attributes
-      );
+      const validatedFilters = validateFilter(config.filter, strapi.contentTypes[uid].attributes);
 
       const query = await scopeQueryToPermissions(
         strapi,
         ctx,
         uid,
         permissionChecker,
-        await restructureObject(config[uid], validatedFilters, limit, offset)
+        await restructureObject(definition.query, validatedFilters, limit, offset)
       );
 
       const response = await strapi.documents(uid).findMany({
@@ -145,7 +165,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
 
       const data = await restructureData(
         await sanitizeRows(permissionChecker, response),
-        config[uid],
+        config,
         uid,
         {
           dateFormat,
@@ -153,7 +173,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
           timeFormat,
           timeZone: configTimeZone ?? timeZone,
           ignore,
-          onCustomColumnError: warnOncePerCustomColumn(strapi, uid),
+          onCustomColumnError: warnOncePerCustomColumn(strapi, id),
         }
       );
 
@@ -163,7 +183,13 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         locale,
       });
 
-      const columns = await exportableColumns(strapi, ctx, uid, permissionChecker);
+      const columns = await exportableColumns(
+        strapi,
+        ctx,
+        definition,
+        exporterConfig,
+        permissionChecker
+      );
 
       return {
         columns,
@@ -171,6 +197,8 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
           Object.fromEntries(Object.entries(row).filter(([column]) => columns.includes(column)))
         ),
         count,
+        // Pagination counts source entries, even when each entry produces several CSV rows.
+        ...(config.expand && { expandedFrom: response.length }),
       };
     } catch (error) {
       if (isApplicationError(error)) throw error;
@@ -181,8 +209,8 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
   },
   async downloadCSV(ctx: Context) {
     try {
+      const exporterConfig = await getExporterConfig(strapi);
       const {
-        config,
         dateFormat,
         dateOnlyFormat,
         timeFormat,
@@ -192,45 +220,38 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         bom,
         batchSize,
         maxRows,
-      } = getPluginConfig(strapi);
-      const uid = ctx.query.uid as UID.ContentType;
+      } = exporterConfig;
 
-      assertExportableUid(uid, config, strapi.contentTypes);
+      const definition = findExport(ctx.query.id, exporterConfig.exports, strapi.contentTypes);
+      const { id, uid, config } = definition;
       const permissionChecker = assertCanReadContentType(strapi, ctx, uid);
+      assertNotOutdated(strapi, definition, ignore);
 
       const sortOrder = toStringArray(ctx.query.sortOrder);
       const locale = (ctx.query.locale as string) || (await getDefaultLocale(strapi));
       const timeZone = (ctx.query.timezone as string) || '+00:00';
 
-      const validatedFilters = validateFilter(
-        config[uid].filter,
-        strapi.contentTypes[uid].attributes
-      );
+      const validatedFilters = validateFilter(config.filter, strapi.contentTypes[uid].attributes);
 
       const query = await scopeQueryToPermissions(
         strapi,
         ctx,
         uid,
         permissionChecker,
-        await restructureObject(config[uid], validatedFilters)
+        await restructureObject(definition.query, validatedFilters)
       );
       const csvOptions = { escapeFormulas };
-      const onCustomColumnError = warnOncePerCustomColumn(strapi, uid);
+      const onCustomColumnError = warnOncePerCustomColumn(strapi, id);
 
       const fetchPage = (limit: number, start: number) =>
         strapi.documents(uid).findMany({ ...query, locale, limit, start });
 
       const columns = orderColumns(
-        await exportableColumns(strapi, ctx, uid, permissionChecker),
+        await exportableColumns(strapi, ctx, definition, exporterConfig, permissionChecker),
         sortOrder
       );
 
-      const header = columns.map((column) =>
-        column
-          .split('_')
-          .map((word: string) => word.charAt(0).toUpperCase() + word.slice(1))
-          .join(' ')
-      );
+      const header = columns.map(columnHeader);
 
       const rows = async function* () {
         if (bom) {
@@ -244,7 +265,7 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
         for await (const page of batched(fetchPage, { batchSize, maxRows })) {
           const restructured = await restructureData(
             await sanitizeRows(permissionChecker, page),
-            config[uid],
+            config,
             uid,
             {
               dateFormat,
@@ -261,10 +282,12 @@ const service = ({ strapi }: { strapi: Core.Strapi }) => ({
               return;
             }
 
-            yield toCSVRow(
-              columns.map((column) => row[column]),
-              csvOptions
-            ) + CSV_LINE_BREAK;
+            yield (
+              toCSVRow(
+                columns.map((column) => row[column]),
+                csvOptions
+              ) + CSV_LINE_BREAK
+            );
           }
         }
       };
