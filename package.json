@@ -95,6 +95,12 @@
     "styled-components": "^6"
   },
   "release-it": {
+    "hooks": {
+      "before:init": [
+        "npm run build",
+        "npm run verify"
+      ]
+    },
     "git": {
       "commitMessage": "chore: release ${version}",
       "tagName": "v${version}"
